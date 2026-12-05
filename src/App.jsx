@@ -1,6 +1,6 @@
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { MotionConfig, motion } from 'motion/react';
 import { StoreProvider } from './store/store';
 import MainLayout from './layouts/MainLayout';
 import ErrorBoundary from './shell/ErrorBoundary';
@@ -55,9 +55,8 @@ const Sponsor = dashboard('SponsorView', 'Sponsor impact');
 function AnimatedRoutes() {
   const location = useLocation();
   return (
-    <AnimatePresence mode="wait">
-      <motion.div key={location.pathname} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
-        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}>
+    <motion.div key={location.pathname} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}>
         <Routes location={location}>
           <Route path="/" element={<HomePage />} />
           <Route path="/giver" element={<Giver />} />
@@ -69,7 +68,6 @@ function AnimatedRoutes() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </motion.div>
-    </AnimatePresence>
   );
 }
 

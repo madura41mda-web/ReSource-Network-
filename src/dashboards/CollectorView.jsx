@@ -12,39 +12,38 @@ const clamp01 = (n) => Math.max(0, Math.min(1, Number.isFinite(n) ? n : 0));
 const STEPS = ['Accepted', 'Pickup', 'Transit', 'Delivery'];
 
 // ---------- animated SVG route mini-map ----------
-function RouteMap({ me, giver, org, from, to, progress, stage }) {
+function RouteMap({ me, giver, org, from, to, progress, stage, eta }) {
   const pts = [me, giver, org].filter(Boolean);
   const lats = pts.map((p) => p.lat);
   const lngs = pts.map((p) => p.lng);
   const minLat = Math.min(...lats), maxLat = Math.max(...lats);
   const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
-  const W = 320, H = 170, P = 28;
+  const W = 320, H = 170, P = 30;
   const sx = (lng) => P + ((lng - minLng) / (maxLng - minLng || 1)) * (W - 2 * P);
   const sy = (lat) => H - P - ((lat - minLat) / (maxLat - minLat || 1)) * (H - 2 * P);
   const mx = sx(from.lng) + (sx(to.lng) - sx(from.lng)) * progress;
   const my = sy(from.lat) + (sy(to.lat) - sy(from.lat)) * progress;
   const toDrop = stage === 'toDrop' || stage === 'atDrop';
+  const gx = sx(giver.lng), gy = sy(giver.lat), ox = sx(org.lng), oy = sy(org.lat);
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-2xl bg-ink-700 border border-bone/10">
-      {[1, 2, 3, 4].map((i) => (
-        <line key={`h${i}`} x1="0" x2={W} y1={(H / 5) * i} y2={(H / 5) * i} stroke="rgba(242,240,234,.05)" />
-      ))}
-      {[1, 2, 3, 4, 5].map((i) => (
-        <line key={`v${i}`} y1="0" y2={H} x1={(W / 6) * i} x2={(W / 6) * i} stroke="rgba(242,240,234,.05)" />
-      ))}
-      <motion.line x1={sx(me.lng)} y1={sy(me.lat)} x2={sx(giver.lng)} y2={sy(giver.lat)} stroke="rgba(200,255,46,.5)" strokeWidth="2" strokeDasharray="4 6"
-        animate={{ strokeDashoffset: [0, -20] }} transition={{ repeat: Infinity, duration: 1, ease: 'linear' }} opacity={toDrop ? 0.2 : 1} />
-      <motion.line x1={sx(giver.lng)} y1={sy(giver.lat)} x2={sx(org.lng)} y2={sy(org.lat)} stroke="rgba(79,224,240,.6)" strokeWidth="2" strokeDasharray="4 6"
-        animate={{ strokeDashoffset: [0, -20] }} transition={{ repeat: Infinity, duration: 1, ease: 'linear' }} opacity={toDrop ? 1 : 0.35} />
-      <circle cx={sx(giver.lng)} cy={sy(giver.lat)} r="8" fill="#C8FF2E" />
-      <text x={sx(giver.lng)} y={sy(giver.lat) + 3.5} textAnchor="middle" fontSize="9" fontWeight="700" fill="#08090A">P</text>
-      <circle cx={sx(org.lng)} cy={sy(org.lat)} r="8" fill="#4FE0F0" />
-      <text x={sx(org.lng)} y={sy(org.lat) + 3.5} textAnchor="middle" fontSize="9" fontWeight="700" fill="#08090A">D</text>
-      <motion.g animate={{ x: mx, y: my }} transition={{ duration: 1, ease: 'linear' }} initial={false}>
-        <motion.circle r="16" fill="rgba(255,91,58,.25)" animate={{ r: [8, 18], opacity: [0.8, 0] }} transition={{ repeat: Infinity, duration: 1.6 }} />
-        <circle r="6" fill="#FF5B3A" stroke="#F2F0EA" strokeWidth="2" />
-      </motion.g>
-    </svg>
+    <div className="relative">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-2xl bg-ink-700 border border-bone/10">
+        <line x1={sx(me.lng)} y1={sy(me.lat)} x2={gx} y2={gy} stroke="rgba(200,255,46,.55)" strokeWidth="1.5" opacity={toDrop ? 0.25 : 1} />
+        <line x1={gx} y1={gy} x2={ox} y2={oy} stroke="rgba(79,224,240,.7)" strokeWidth="1.5" opacity={toDrop ? 1 : 0.35} />
+        <circle cx={gx} cy={gy} r="7" fill="#C8FF2E" />
+        <text x={gx} y={gy + 3} textAnchor="middle" fontSize="8" fontWeight="700" fill="#08090A">P</text>
+        <text x={gx} y={gy - 12} textAnchor="middle" fontSize="9" fill="rgba(242,240,234,.7)">Pickup</text>
+        <circle cx={ox} cy={oy} r="7" fill="#4FE0F0" />
+        <text x={ox} y={oy + 3} textAnchor="middle" fontSize="8" fontWeight="700" fill="#08090A">D</text>
+        <text x={ox} y={oy - 12} textAnchor="middle" fontSize="9" fill="rgba(242,240,234,.7)">Drop</text>
+        <motion.g animate={{ x: mx, y: my }} transition={{ duration: 1, ease: 'linear' }} initial={false}>
+          <circle r="5" fill="#FF5B3A" stroke="#F2F0EA" strokeWidth="1.5" />
+        </motion.g>
+      </svg>
+      {eta != null && (
+        <div className="absolute top-2 right-2 rounded-full bg-ink/80 border border-bone/15 px-2.5 py-1 text-[11px] text-pop">ETA {eta} min</div>
+      )}
+    </div>
   );
 }
 
@@ -146,8 +145,8 @@ function ActiveTask({ task, collector, state, now, actions }) {
 
   return (
     <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-      <Card className="p-4 space-y-3">
-        <div className="flex items-start justify-between gap-2">
+      <Card className="p-4 space-y-4">
+        <div className="flex items-start justify-between gap-2 pb-3 border-b border-bone/10">
           <div>
             <div className="font-display text-lg leading-tight">{listing.description}</div>
             <div className="text-xs text-bone-dim">{task.quantity} {listing.unit} · safe until {clock(listing.safeUntil)}</div>
@@ -157,7 +156,7 @@ function ActiveTask({ task, collector, state, now, actions }) {
         <Stepper idx={stepIdx} />
       </Card>
 
-      <RouteMap me={me} giver={gpos} org={opos} from={trip.from} to={trip.to} progress={clamp01(trip.p)} stage={stage} />
+      <RouteMap me={me} giver={gpos} org={opos} from={trip.from} to={trip.to} progress={clamp01(trip.p)} stage={stage} eta={stage === 'toDrop' ? etaMinutes(task.kmToOrg) : stage === 'toPickup' ? task.etaMin : null} />
 
       <Card className="p-4 space-y-3">
         <div className="flex items-center gap-3">

@@ -118,7 +118,7 @@ export default function DemoPage() {
               <div><span className={`font-display text-lg ${p.tone}`}>{p.title}</span><span className="text-xs text-bone-dim ml-2">{p.sub}</span></div>
               <a href={p.src.replace('?embed=1', '')} target="_blank" rel="noreferrer" className="text-xs text-bone-dim hover:text-pop">Open</a>
             </div>
-            <iframe title={p.title} src={p.src} className="w-full h-[72vh] bg-ink" />
+            <iframe title={p.title} src={p.src} loading="lazy" className="w-full h-[72vh] bg-ink" />
           </motion.div>
         ))}
       </div>

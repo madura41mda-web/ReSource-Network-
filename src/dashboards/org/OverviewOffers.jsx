@@ -140,8 +140,8 @@ export function Overview({ d, go }) {
               return (
                 <motion.div key={t.id} layout initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
                   <Card className="p-5">
-                    <div className="flex justify-between gap-3 mb-4">
-                      <div>
+                    <div className="flex justify-between gap-3 pb-4 mb-4 border-b border-bone/10">
+                      <div className="min-w-0">
                         <div className="font-display text-lg">{t.quantity} {l?.unit} from {g?.name}</div>
                         <div className="text-sm text-bone-muted">{c?.name} · {c?.vehicle} {c?.plate}</div>
                       </div>
@@ -150,8 +150,8 @@ export function Overview({ d, go }) {
                         <div className="font-display text-2xl text-pop">{t.arrivedDropAt ? 'Arrived' : `${etaFor(t, now)} min`}</div>
                       </div>
                     </div>
-                    <StatusTimeline status={l?.status || 'ACCEPTED'} />
-                    <a href={`tel:${c?.phone?.replace(/\s/g, '')}`} className="inline-flex items-center gap-2 text-sm text-sky mt-3"><Phone size={14} /> Call {c?.name}</a>
+                    <div className="rounded-2xl bg-ink-800/60 border border-bone/10 px-4 py-4"><StatusTimeline status={l?.status || 'ACCEPTED'} /></div>
+                    <a href={`tel:${c?.phone?.replace(/\s/g, '')}`} className="inline-flex items-center gap-2 text-sm text-sky mt-4"><Phone size={14} /> Call {c?.name}</a>
                   </Card>
                 </motion.div>
               );

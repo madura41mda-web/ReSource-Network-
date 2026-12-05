@@ -1,7 +1,8 @@
 // Shared UI kit. Every dashboard imports from here so the look stays one system.
 import React, { useEffect, useRef, useState } from 'react';
-import { animate, motion, useMotionValue, useSpring } from 'motion/react';
+import { animate, motion } from 'motion/react';
 import { STATUS_LABEL, TIMELINE } from '../store/engine';
+import Tracker from './Tracker';
 
 export const cx = (...a) => a.filter(Boolean).join(' ');
 export const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -9,52 +10,74 @@ export const clock = (t) => new Date(t).toLocaleTimeString('en-IN', { hour: '2-d
 export const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 
 // Card with a cursor-following spotlight and optional 3D tilt.
+// No springs: one rAF-throttled style write per frame, CSS transition eases the tilt.
 export function Card({ children, className = '', tilt = false, ...rest }) {
   const ref = useRef(null);
-  const rx = useSpring(useMotionValue(0), { stiffness: 200, damping: 20 });
-  const ry = useSpring(useMotionValue(0), { stiffness: 200, damping: 20 });
-  const move = (e) => {
-    const r = ref.current.getBoundingClientRect();
-    ref.current.style.setProperty('--sx', `${e.clientX - r.left}px`);
-    ref.current.style.setProperty('--sy', `${e.clientY - r.top}px`);
-    if (tilt) { ry.set(((e.clientX - r.left) / r.width - 0.5) * 8); rx.set(-((e.clientY - r.top) / r.height - 0.5) * 8); }
+  const raf = useRef(0);
+  const last = useRef(null);
+  const apply = () => {
+    raf.current = 0;
+    const el = ref.current; const e = last.current;
+    if (!el || !e) return;
+    const r = el.getBoundingClientRect();
+    const px = e.clientX - r.left; const py = e.clientY - r.top;
+    el.style.setProperty('--sx', `${px}px`);
+    el.style.setProperty('--sy', `${py}px`);
+    if (tilt) el.style.transform = `perspective(900px) rotateX(${-(py / r.height - 0.5) * 8}deg) rotateY(${(px / r.width - 0.5) * 8}deg)`;
   };
-  const leave = () => { rx.set(0); ry.set(0); };
+  const move = (e) => { last.current = { clientX: e.clientX, clientY: e.clientY }; if (!raf.current) raf.current = requestAnimationFrame(apply); };
+  const leave = () => {
+    last.current = null;
+    if (raf.current) { cancelAnimationFrame(raf.current); raf.current = 0; }
+    if (tilt && ref.current) ref.current.style.transform = '';
+  };
+  useEffect(() => () => { if (raf.current) cancelAnimationFrame(raf.current); }, []);
   return (
     <motion.div ref={ref} onMouseMove={move} onMouseLeave={leave}
-      style={tilt ? { rotateX: rx, rotateY: ry, transformPerspective: 900 } : undefined}
+      style={tilt ? { transition: 'transform .25s ease-out', willChange: 'transform' } : undefined}
       className={cx('card card-spot', className)} {...rest}>
       {children}
     </motion.div>
   );
 }
 
-// Button that is pulled toward the cursor.
+// Button that is pulled toward the cursor. Direct transform write, rAF throttled.
 export function Magnetic({ children, className = '', variant = 'pop', onClick, disabled, type = 'button', ...rest }) {
-  const x = useSpring(useMotionValue(0), { stiffness: 220, damping: 15 });
-  const y = useSpring(useMotionValue(0), { stiffness: 220, damping: 15 });
   const ref = useRef(null);
-  const move = (e) => { const r = ref.current.getBoundingClientRect(); x.set((e.clientX - (r.left + r.width / 2)) * 0.25); y.set((e.clientY - (r.top + r.height / 2)) * 0.25); };
+  const raf = useRef(0);
+  const move = (e) => {
+    const cx0 = e.clientX; const cy0 = e.clientY;
+    if (raf.current) return;
+    raf.current = requestAnimationFrame(() => {
+      raf.current = 0;
+      const el = ref.current; if (!el) return;
+      const r = el.getBoundingClientRect();
+      el.style.translate = `${(cx0 - (r.left + r.width / 2)) * 0.25}px ${(cy0 - (r.top + r.height / 2)) * 0.25}px`;
+    });
+  };
+  const leave = () => { if (raf.current) { cancelAnimationFrame(raf.current); raf.current = 0; } if (ref.current) ref.current.style.translate = ''; };
+  useEffect(() => () => { if (raf.current) cancelAnimationFrame(raf.current); }, []);
   const base = variant === 'pop' ? 'btn-pop' : variant === 'danger' ? 'bg-coral text-ink font-bold rounded-full' : 'btn-ghost';
   return (
-    <motion.button ref={ref} type={type} disabled={disabled} onClick={onClick} onMouseMove={move} onMouseLeave={() => { x.set(0); y.set(0); }}
-      whileTap={{ scale: 0.95 }} style={{ x, y }}
+    <motion.button ref={ref} type={type} disabled={disabled} onClick={onClick} onMouseMove={move} onMouseLeave={leave}
+      whileTap={{ scale: 0.95 }} style={{ transition: 'translate .2s ease-out' }}
       className={cx(base, 'px-5 py-2.5 text-sm inline-flex items-center justify-center gap-2 transition-opacity', disabled && 'opacity-40 pointer-events-none', className)} {...rest}>
       {children}
     </motion.button>
   );
 }
 
-// Number that counts up when it changes.
+// Number that counts up when it changes. Writes to the DOM node, no React re-render per frame.
 export function Counter({ value, prefix = '', suffix = '', decimals = 0, className = '' }) {
-  const [v, setV] = useState(0);
+  const el = useRef(null);
   const prev = useRef(0);
+  const fmt = (n) => `${prefix}${n.toLocaleString('en-IN', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}${suffix}`;
   useEffect(() => {
-    const c = animate(prev.current, Number(value) || 0, { duration: 0.9, ease: [0.22, 1, 0.36, 1], onUpdate: (n) => setV(n) });
+    const c = animate(prev.current, Number(value) || 0, { duration: 0.9, ease: [0.22, 1, 0.36, 1], onUpdate: (n) => { if (el.current) el.current.textContent = fmt(n); } });
     prev.current = Number(value) || 0;
     return () => c.stop();
-  }, [value]);
-  return <span className={className}>{prefix}{v.toLocaleString('en-IN', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}{suffix}</span>;
+  }, [value, prefix, suffix, decimals]);
+  return <span ref={el} className={className}>{fmt(0)}</span>;
 }
 
 export function Stat({ label, value, prefix, suffix, decimals, hint, accent = 'pop' }) {
@@ -92,27 +115,8 @@ export function Countdown({ to, now, className = '' }) {
 }
 
 // Horizontal status timeline: Posted > Matched > Accepted > Picked up > Delivered > Paid
-export function StatusTimeline({ status }) {
-  const map = { ESCALATED: 'MATCHED', VERIFIED: 'DELIVERED' };
-  const idx = TIMELINE.indexOf(map[status] || status);
-  const dead = ['EXPIRED', 'CANCELLED', 'DISPUTED'].includes(status);
-  return (
-    <div className="flex items-center w-full">
-      {TIMELINE.map((s, i) => {
-        const done = !dead && i <= idx;
-        return (
-          <React.Fragment key={s}>
-            <div className="flex flex-col items-center gap-1 min-w-0">
-              <motion.div animate={{ scale: i === idx && !dead ? [1, 1.25, 1] : 1 }} transition={{ repeat: i === idx && !dead && status !== 'PAID' ? Infinity : 0, duration: 1.6 }}
-                className={cx('w-3 h-3 rounded-full', done ? 'bg-pop shadow-[0_0_14px_rgba(200,255,46,.7)]' : 'bg-bone/15')} />
-              <span className={cx('text-[10px] truncate', done ? 'text-bone' : 'text-bone-dim')}>{STATUS_LABEL[s]}</span>
-            </div>
-            {i < TIMELINE.length - 1 && <div className="flex-1 h-px mx-1 mb-4 bg-bone/10 relative"><motion.div className="absolute inset-y-0 left-0 bg-pop" initial={false} animate={{ width: !dead && i < idx ? '100%' : '0%' }} transition={{ duration: 0.6 }} /></div>}
-          </React.Fragment>
-        );
-      })}
-    </div>
-  );
+export function StatusTimeline({ status, compact, times }) {
+  return <Tracker status={status} compact={compact} times={times} />;
 }
 
 // Big OTP display.

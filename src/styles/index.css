@@ -99,7 +99,7 @@
 /* ===== ReSource v2 design system ===== */
 :root { --pop:#C8FF2E; --coral:#FF5B3A; --sky:#4FE0F0; --ink:#08090A; --bone:#F2F0EA; --mx:50vw; --my:50vh; }
 body { background:#08090A; color:#F2F0EA; }
-.glass { background:rgba(15,17,18,.72); backdrop-filter:blur(14px); border:1px solid rgba(242,240,234,.09); }
+.glass { background:rgba(15,17,18,.72); backdrop-filter:blur(8px); border:1px solid rgba(242,240,234,.09); }
 .card { background:linear-gradient(160deg,rgba(24,27,29,.9),rgba(12,14,15,.92)); border:1px solid rgba(242,240,234,.08); border-radius:20px; position:relative; overflow:hidden; }
 .card-spot::before { content:''; position:absolute; inset:0; pointer-events:none; opacity:0; transition:opacity .3s;
   background:radial-gradient(360px circle at var(--sx,50%) var(--sy,50%), rgba(200,255,46,.12), transparent 60%); }
@@ -118,10 +118,11 @@ body { background:#08090A; color:#F2F0EA; }
 @media (hover:hover) and (pointer:fine) { body.has-cursor, body.has-cursor * { cursor:none !important; } }
 
 /* ===== v2 shell (fork D) ===== */
-.bg-grid { background-image:linear-gradient(rgba(242,240,234,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(242,240,234,.045) 1px,transparent 1px); background-size:56px 56px;
-  -webkit-mask-image:radial-gradient(420px circle at var(--mx,50%) var(--my,40%), #000 0%, rgba(0,0,0,.25) 55%, rgba(0,0,0,.08) 100%); mask-image:radial-gradient(420px circle at var(--mx,50%) var(--my,40%), #000 0%, rgba(0,0,0,.25) 55%, rgba(0,0,0,.08) 100%); }
-.bg-spot { background:radial-gradient(520px circle at var(--mx,50%) var(--my,40%), rgba(200,255,46,.07), transparent 65%); }
-.grain { opacity:.05; background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+/* Background: static, cheap layers. Only .bg-spot moves (transform set from JS). */
+.bg-grid { background-image:linear-gradient(rgba(242,240,234,.022) 1px,transparent 1px),linear-gradient(90deg,rgba(242,240,234,.022) 1px,transparent 1px); background-size:64px 64px; }
+.bg-spot { background:radial-gradient(circle at center, rgba(200,255,46,.035), transparent 65%); will-change:transform; }
+.bg-glow-pop { background:radial-gradient(closest-side, rgba(200,255,46,.05), transparent); }
+.bg-glow-coral { background:radial-gradient(closest-side, rgba(255,91,58,.04), transparent); }
 .hero-title { font-family:'Fraunces',Georgia,serif; font-weight:600; line-height:.88; letter-spacing:-.045em; font-size:clamp(3.4rem,11.5vw,10.5rem); }
 .outline-text { -webkit-text-stroke:1.5px #F2F0EA; color:transparent; }
 .preserve-3d { transform-style:preserve-3d; }

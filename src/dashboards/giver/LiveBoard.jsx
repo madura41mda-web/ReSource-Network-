@@ -76,9 +76,9 @@ function ListingCard({ listing, state, now, giver, actions }) {
 
   return (
     <Card layout initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96 }} className="p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="font-display text-xl">{listing.description}</div>
+      <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-bone/10">
+        <div className="min-w-0">
+          <div className="font-display text-xl leading-tight">{listing.description}</div>
           <div className="text-xs text-bone-dim mt-1">
             {listing.quantity} {listing.unit} · {listing.diet === 'veg' ? 'Veg' : 'Non-veg'} · posted {clock(listing.postedAt)}
             {minsLeft > 0 && ` · safe for ${minsLeft} min`}
@@ -87,7 +87,7 @@ function ListingCard({ listing, state, now, giver, actions }) {
         <StatusBadge status={listing.status} />
       </div>
 
-      <div className="mt-5"><StatusTimeline status={listing.status} /></div>
+      <div className="mt-4 rounded-2xl bg-ink-800/60 border border-bone/10 px-4 py-4"><StatusTimeline status={listing.status} /></div>
 
       {flagged && (
         <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="mt-4 rounded-2xl border border-coral/50 bg-coral/10 p-4">
@@ -129,7 +129,7 @@ function ListingCard({ listing, state, now, giver, actions }) {
 
       <AnimatePresence>
         {arrived && (
-          <motion.div initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} className="mt-5">
+          <motion.div initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} className="mt-5 rounded-2xl border border-pop/30 bg-pop/5 p-4">
             <div className="text-center text-sm text-pop mb-3">Collector has arrived. Read this code to them.</div>
             <OtpDisplay code={task.otp1Shown} label="OTP #1 · pickup" />
           </motion.div>

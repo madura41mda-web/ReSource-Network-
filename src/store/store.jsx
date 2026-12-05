@@ -21,6 +21,23 @@ function load() {
 
 const Ctx = createContext(null);
 
+// Downscale a data-URL photo (max 640px, JPEG 0.6) to keep stored state small.
+export function compressPhoto(dataUrl, max = 640) {
+  return new Promise((resolve) => {
+    if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image')) return resolve(dataUrl);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      resolve(c.toDataURL('image/jpeg', 0.6));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 // ---------- pure helpers over a draft state (mutated in place on a deep clone) ----------
 const nid = (s, p) => `${p}-${(s.seq++).toString(36).toUpperCase()}${Math.floor(Math.random() * 90 + 10)}`;
 
@@ -189,39 +206,69 @@ export function StoreProvider({ children }) {
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  // cross-tab live sync
+  const lastRev = useRef(state.rev || 0);
+  const saveTimer = useRef(null);
+  const fromRemote = useRef(false);
+
+  // cross-tab live sync (BroadcastChannel only; rev ignores stale or echoed messages)
   useEffect(() => {
     try { chan.current = new BroadcastChannel(CHANNEL); } catch { chan.current = null; }
     const onMsg = (e) => {
-      if (e.data?.type === 'state') { skipBroadcast.current = true; setState(e.data.state); }
-    };
-    const onStorage = (e) => {
-      if (e.key === KEY && e.newValue) { skipBroadcast.current = true; try { setState(JSON.parse(e.newValue)); } catch { /* ignore */ } }
+      const d = e.data;
+      if (d?.type !== 'state' || !d.state) return;
+      if ((d.state.rev || 0) <= (stateRef.current.rev || 0)) return;
+      fromRemote.current = true;
+      stateRef.current = d.state;
+      setState(d.state);
     };
     chan.current?.addEventListener('message', onMsg);
-    window.addEventListener('storage', onStorage);
-    return () => { chan.current?.close(); window.removeEventListener('storage', onStorage); };
+    return () => { chan.current?.close(); };
+  }, []);
+
+  // debounced persist + broadcast; flushed when the page is hidden or closed
+  const flush = useCallback(() => {
+    if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
+    const cur = stateRef.current;
+    try { localStorage.setItem(KEY, JSON.stringify(cur)); } catch { /* quota */ }
+    if (fromRemote.current) fromRemote.current = false;
+    else if ((cur.rev || 0) !== lastRev.current) chan.current?.postMessage({ type: 'state', state: cur });
+    lastRev.current = cur.rev || 0;
   }, []);
 
   useEffect(() => {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* quota */ }
-    if (skipBroadcast.current) { skipBroadcast.current = false; return; }
-    chan.current?.postMessage({ type: 'state', state });
-  }, [state]);
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(flush, 250);
+  }, [state, flush]);
 
-  // ticking clock: drives countdowns and escalation
   useEffect(() => {
-    const id = setInterval(() => {
+    const onHide = () => flush();
+    window.addEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', onHide);
+    return () => { window.removeEventListener('pagehide', onHide); document.removeEventListener('visibilitychange', onHide); };
+  }, [flush]);
+
+  // ticking clock: 1s while anything is time-sensitive, slow otherwise; paused in hidden tabs
+  const live = useMemo(
+    () => state.offers.some((o) => o.status === 'pending')
+      || state.tasks.some((t) => !t.deliveredAt && !t.cancelled)
+      || state.listings.some((l) => ['POSTED', 'MATCHED', 'ESCALATED', 'ACCEPTED'].includes(l.status)),
+    [state],
+  );
+  useEffect(() => {
+    const tick = () => {
+      if (document.hidden) return;
       const t = Date.now();
       setNow(t);
       const cur = stateRef.current;
       const need = cur.offers.some((o) => o.status === 'pending' && o.expiresAt <= t)
         || cur.listings.some((l) => ['POSTED', 'MATCHED', 'ESCALATED', 'ACCEPTED'].includes(l.status) && l.safeUntil < t);
       if (need) mutate((s) => { expireOffers(s, t); });
-    }, 1000);
-    return () => clearInterval(id);
+    };
+    const id = setInterval(tick, live ? 1000 : 30000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [live]);
 
   const say = useCallback((message, tone = 'ok') => {
     const id = Date.now() + Math.random();
@@ -235,6 +282,8 @@ export function StoreProvider({ children }) {
     setState((prev) => {
       const s = structuredClone(prev);
       result = fn(s);
+      s.rev = Math.max((prev.rev || 0) + 1, Date.now());
+      stateRef.current = s;
       return s;
     });
     return result;
@@ -244,6 +293,7 @@ export function StoreProvider({ children }) {
   const run = useCallback((fn) => {
     const s = structuredClone(stateRef.current);
     const result = fn(s);
+    s.rev = Math.max((stateRef.current.rev || 0) + 1, Date.now());
     stateRef.current = s;
     setState(s);
     return result;
@@ -490,7 +540,7 @@ export function StoreProvider({ children }) {
       });
     },
 
-    resetDemo() { const fresh = buildSeed(); stateRef.current = fresh; setState(fresh); say('Demo data reset.'); },
+    resetDemo() { const fresh = buildSeed(); fresh.rev = Math.max((stateRef.current.rev || 0) + 1, Date.now()); stateRef.current = fresh; setState(fresh); say('Demo data reset.'); },
   }), [run, say]);
 
   const value = useMemo(() => ({ state, now, toast, actions }), [state, now, toast, actions]);

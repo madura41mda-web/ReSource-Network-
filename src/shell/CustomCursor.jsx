@@ -3,7 +3,7 @@ import { motion, useMotionValue, useSpring } from 'motion/react';
 
 const INTERACTIVE = 'a,button,input,select,textarea,label,summary,[role="button"],.card-spot';
 
-// Lime dot + trailing ring. Grows over interactive elements. Also publishes --mx/--my for the grid spotlight.
+// Lime dot + trailing ring. Grows over interactive elements.
 export default function CustomCursor() {
   const [enabled, setEnabled] = useState(false);
   const [hover, setHover] = useState(false);
@@ -15,24 +15,12 @@ export default function CustomCursor() {
 
   useEffect(() => {
     const fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-    let raf = 0;
-    let mx = 0;
-    let my = 0;
-    const root = document.documentElement;
-    const flush = () => {
-      raf = 0;
-      root.style.setProperty('--mx', `${mx}px`);
-      root.style.setProperty('--my', `${my}px`);
-    };
     const move = (e) => {
-      mx = e.clientX;
-      my = e.clientY;
-      if (!raf) raf = requestAnimationFrame(flush);
-      if (fine) {
-        x.set(e.clientX);
-        y.set(e.clientY);
-        setHover(!!e.target.closest?.(INTERACTIVE));
-      }
+      if (!fine) return;
+      x.set(e.clientX);
+      y.set(e.clientY);
+      const h = !!e.target.closest?.(INTERACTIVE);
+      setHover((prev) => (prev === h ? prev : h));
     };
     window.addEventListener('pointermove', move, { passive: true });
     if (!fine) return () => window.removeEventListener('pointermove', move);
@@ -47,7 +35,6 @@ export default function CustomCursor() {
       window.removeEventListener('pointerdown', dn);
       window.removeEventListener('pointerup', up);
       document.body.classList.remove('has-cursor');
-      if (raf) cancelAnimationFrame(raf);
     };
   }, [x, y]);
 
