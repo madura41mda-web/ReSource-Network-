@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { CATEGORIES } from '../../store/engine';
+import { CATEGORIES, validateListing } from '../../store/engine';
 import { Card, Field, Magnetic, PhotoInput, SectionTitle, cx } from '../../ui';
 import { Chip, useLocal } from './helpers';
 
@@ -10,14 +10,14 @@ const QUICK = {
 };
 const ALLERGENS = ['nuts', 'dairy', 'gluten', 'soy', 'egg'];
 const MEAL_TYPES = ['Dinner', 'Lunch'];
+const POST_CATEGORIES = Object.entries(CATEGORIES).filter(([, category]) => category.food);
 
-const blank = (giver) => ({
+const blankDish = () => ({
   category: 'cooked',
   description: '',
   quantity: '',
   diet: 'veg',
   allergens: [],
-  address: giver.address,
   notes: '',
   photo: null,
   mealType: new Date().getHours() >= 16 ? 'Dinner' : 'Lunch',
@@ -25,15 +25,19 @@ const blank = (giver) => ({
 });
 
 export default function PostForm({ giver, actions, prefill, clearPrefill, onPosted }) {
-  const [form, setForm] = useState(() => ({ ...blank(giver), ...(prefill || {}) }));
-  const [errors, setErrors] = useState({});
+  const [dishes, setDishes] = useState(() => [{ ...blankDish(), ...(prefill || {}) }]);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [pickupAddress, setPickupAddress] = useState(() => prefill?.address || giver.address || '');
+  const [errors, setErrors] = useState([{}]);
   const [templates, setTemplates] = useLocal(`rs_templates_${giver.id}`, [
     { name: 'Dinner buffet leftovers', category: 'cooked', description: 'Dinner buffet leftovers', quantity: 40, diet: 'veg', mealType: 'Dinner' },
   ]);
   const [tplName, setTplName] = useState('');
+  const form = dishes[activeIndex] || dishes[0];
   const cat = CATEGORIES[form.category];
+  const activeErrors = errors[activeIndex] || {};
 
-  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const set = (patch) => setDishes((items) => items.map((item, index) => index === activeIndex ? { ...item, ...patch } : item));
 
   const unit = cat?.unit || 'units';
   const filled = useMemo(() => {
@@ -41,24 +45,59 @@ export default function PostForm({ giver, actions, prefill, clearPrefill, onPost
     return Math.round((checks.filter(Boolean).length / checks.length) * 100);
   }, [form]);
 
+  const addDish = () => {
+    const nextIndex = dishes.length;
+    setDishes((items) => [...items, blankDish()]);
+    setErrors((items) => [...items, {}]);
+    setActiveIndex(nextIndex);
+    actions.say(`Dish ${nextIndex + 1} added to this batch.`);
+  };
+
+  const removeDish = (index) => {
+    if (dishes.length === 1) return;
+    setDishes((items) => items.filter((_, itemIndex) => itemIndex !== index));
+    setErrors((items) => items.filter((_, itemIndex) => itemIndex !== index));
+    setActiveIndex((current) => Math.min(current > index ? current - 1 : current, dishes.length - 2));
+  };
+
   const submit = (e) => {
     e.preventDefault();
-    const res = actions.postListing(giver.id, {
-      ...form,
-      safeUntil: Date.now() + 3 * 3600000,
-      cookedAt: cat?.food ? Date.now() : null,
-      unit,
+    const now = Date.now();
+    const payloads = dishes.map((dish) => {
+      const dishCategory = CATEGORIES[dish.category];
+      return {
+        ...dish,
+        address: pickupAddress,
+        safeUntil: now + 3 * 3600000,
+        cookedAt: dishCategory?.food ? now : null,
+        unit: dishCategory?.unit || 'units',
+      };
     });
-    if (!res.ok) {
-      setErrors(res.errors);
+    const validation = payloads.map((payload) => validateListing(payload, now));
+    const firstInvalid = validation.findIndex((item) => Object.keys(item).length > 0);
+    setErrors(validation);
+    if (firstInvalid >= 0) {
+      setActiveIndex(firstInvalid);
+      actions.say(`Fix the highlighted fields on Dish ${firstInvalid + 1}.`, 'warn');
+      return;
+    }
+
+    const results = payloads.map((payload) => actions.postListing(giver.id, payload));
+    const failed = results.findIndex((result) => !result.ok);
+    if (failed >= 0) {
+      setErrors((items) => items.map((item, index) => index === failed ? results[failed].errors : item));
+      setActiveIndex(failed);
       actions.say('Fix the highlighted fields.', 'warn');
       return;
     }
-    setErrors({});
-    actions.say('Posted. Matching a receiver now.');
+    const count = dishes.length;
+    setErrors([{}]);
+    actions.say(count === 1 ? 'Posted. Matching a receiver now.' : `${count} dishes posted. Matching receivers now.`);
     clearPrefill?.();
-    setForm(blank(giver));
-    onPosted?.(res.id);
+    setDishes([blankDish()]);
+    setActiveIndex(0);
+    setPickupAddress(giver.address || '');
+    onPosted?.(results.map((result) => result.id));
   };
 
   const saveTemplate = () => {
@@ -74,7 +113,7 @@ export default function PostForm({ giver, actions, prefill, clearPrefill, onPost
 
   const applyTemplate = (t) => {
     const { name, ...rest } = t; // eslint-disable-line no-unused-vars
-    set({ ...rest });
+    set({ ...blankDish(), ...rest, allergens: rest.allergens || [], checklist: { ...blankDish().checklist, ...(rest.checklist || {}) } });
   };
 
   const toggleAllergen = (a) => set({ allergens: form.allergens.includes(a) ? form.allergens.filter((x) => x !== a) : [...form.allergens, a] });
@@ -82,7 +121,7 @@ export default function PostForm({ giver, actions, prefill, clearPrefill, onPost
   return (
     <form onSubmit={submit} className="grid lg:grid-cols-[1fr_320px] gap-5">
       <div className="space-y-5">
-        <SectionTitle right={<span className="text-xs text-bone-dim">Target: under 30 seconds</span>}>Post surplus</SectionTitle>
+        <SectionTitle right={<span className="text-xs text-bone-dim">{dishes.length} dish{dishes.length === 1 ? '' : 'es'} in this batch</span>}>Post surplus</SectionTitle>
 
         {!!templates.length && (
           <Card className="p-4">
@@ -99,17 +138,54 @@ export default function PostForm({ giver, actions, prefill, clearPrefill, onPost
         )}
 
         <Card className="p-5 space-y-5">
+          <div className="space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <div className="label mb-0">Dish details</div>
+                <div className="text-xs text-bone-dim mt-1">Each dish is matched and tracked separately.</div>
+              </div>
+              <button type="button" onClick={addDish} className="btn-ghost px-3 py-2 text-xs font-semibold hover:border-pop hover:text-pop transition-colors">
+                + Add another dish
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Dishes in this batch">
+              {dishes.map((item, index) => {
+                const hasError = Object.keys(errors[index] || {}).length > 0;
+                return (
+                  <div key={`dish-tab-${index}`} className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeIndex === index}
+                      onClick={() => setActiveIndex(index)}
+                      className={cx(
+                        'rounded-full border px-3 py-1.5 text-xs transition-colors max-w-[190px] truncate',
+                        activeIndex === index ? 'border-pop bg-pop/10 text-pop' : 'border-bone/15 text-bone-muted hover:border-bone/30 hover:text-bone',
+                        hasError && 'border-coral/70 text-coral'
+                      )}
+                    >
+                      Dish {index + 1}{item.description ? ` · ${item.description}` : ''}
+                    </button>
+                    {dishes.length > 1 && (
+                      <button type="button" aria-label={`Remove Dish ${index + 1}`} onClick={() => removeDish(index)} className="text-bone-dim hover:text-coral text-sm leading-none" title={`Remove Dish ${index + 1}`}>×</button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div>
             <div className="label">Category</div>
             <div className="flex flex-wrap gap-2">
-              {Object.entries(CATEGORIES).map(([k, c]) => (
-                <Chip key={k} active={form.category === k} disabled={c.phase2} onClick={() => set({ category: k })}>{c.label}</Chip>
+              {POST_CATEGORIES.map(([k, c]) => (
+                <Chip key={k} active={form.category === k} onClick={() => set({ category: k })}>{c.label}</Chip>
               ))}
             </div>
-            {errors.category && <div className="text-coral text-xs mt-1">{errors.category}</div>}
+            {activeErrors.category && <div className="text-coral text-xs mt-1">{activeErrors.category}</div>}
           </div>
 
-          <Field label="Item description" error={errors.description}>
+          <Field label={`Dish ${activeIndex + 1} description`} error={activeErrors.description}>
             <input className="input" value={form.description} onChange={(e) => set({ description: e.target.value })} placeholder="e.g. Veg biryani with raita" />
             <div className="flex flex-wrap gap-1.5 mt-2">
               {(QUICK[form.category] || []).map((q) => <Chip key={q} onClick={() => set({ description: q })}>{q}</Chip>)}
@@ -117,7 +193,7 @@ export default function PostForm({ giver, actions, prefill, clearPrefill, onPost
           </Field>
 
           <div className="grid sm:grid-cols-2 gap-4">
-            <Field label={`Quantity (${unit})`} error={errors.quantity}>
+            <Field label={`Quantity (${unit})`} error={activeErrors.quantity}>
               <input className="input" type="number" min="1" value={form.quantity} onChange={(e) => set({ quantity: e.target.value })} placeholder="40" />
             </Field>
             <div>
@@ -137,7 +213,7 @@ export default function PostForm({ giver, actions, prefill, clearPrefill, onPost
                     <Chip active={form.diet === 'veg'} onClick={() => set({ diet: 'veg' })}>Veg</Chip>
                     <Chip active={form.diet === 'nonveg'} tone="coral" onClick={() => set({ diet: 'nonveg' })}>Non-veg</Chip>
                   </div>
-                  {errors.diet && <div className="text-coral text-xs mt-1">{errors.diet}</div>}
+                  {activeErrors.diet && <div className="text-coral text-xs mt-1">{activeErrors.diet}</div>}
                 </div>
                 <div>
                   <div className="label">Allergens</div>
@@ -157,21 +233,29 @@ export default function PostForm({ giver, actions, prefill, clearPrefill, onPost
                     </label>
                   ))}
                 </div>
-                {errors.checklist && <div className="text-coral text-xs mt-1">{errors.checklist}</div>}
+                {activeErrors.checklist && <div className="text-coral text-xs mt-1">{activeErrors.checklist}</div>}
               </div>
             </>
           )}
 
-          <div className="grid sm:grid-cols-2 gap-4">
-            <Field label="Pickup address">
-              <input className="input" value={form.address} onChange={(e) => set({ address: e.target.value })} />
-            </Field>
-            <Field label="Notes for collector">
-              <input className="input" value={form.notes} onChange={(e) => set({ notes: e.target.value })} placeholder="Back door, ask for the manager" />
-            </Field>
-          </div>
+          <Field label="Notes for collector">
+            <input className="input" value={form.notes} onChange={(e) => set({ notes: e.target.value })} placeholder="Back door, ask for the manager" />
+          </Field>
 
           <PhotoInput label="Photo (optional now, required at pickup)" value={form.photo} onChange={(photo) => set({ photo })} />
+        </Card>
+
+        <Card className="p-5">
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <div>
+              <div className="label mb-0">Batch pickup details</div>
+              <div className="text-xs text-bone-dim mt-1">Shared by every dish in this batch.</div>
+            </div>
+            <span className="text-xs text-pop">One address</span>
+          </div>
+          <Field label="Pickup address">
+            <input className="input" value={pickupAddress} onChange={(e) => setPickupAddress(e.target.value)} />
+          </Field>
         </Card>
       </div>
 
@@ -181,8 +265,9 @@ export default function PostForm({ giver, actions, prefill, clearPrefill, onPost
           <div className="h-2 rounded-full bg-bone/10 overflow-hidden">
             <motion.div className="h-full bg-pop" animate={{ width: `${filled}%` }} />
           </div>
-          <div className="text-xs text-bone-dim mt-2">{filled}% of key fields done</div>
-          <Magnetic type="submit" className="w-full mt-4 py-3">Post surplus</Magnetic>
+          <div className="text-xs text-bone-dim mt-2">Dish {activeIndex + 1}: {filled}% of key fields done</div>
+          <div className="text-xs text-bone-dim mt-1">{dishes.length === 1 ? 'One listing will be created.' : `${dishes.length} listings will be created together.`}</div>
+          <Magnetic type="submit" className="w-full mt-4 py-3">{dishes.length === 1 ? 'Post surplus' : `Post ${dishes.length} dishes`}</Magnetic>
         </Card>
         <Card className="p-5">
           <div className="label">Save as template</div>

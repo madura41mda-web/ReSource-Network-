@@ -1,15 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bell, ShieldAlert } from 'lucide-react';
+import { Bell } from 'lucide-react';
 import { useAuth, useSessionActor } from '../auth/AuthContext';
 import { useStore } from '../store/store';
 import { Card, Empty, Magnetic, ago, cx } from '../ui';
 import { buildOrgData } from './org/data';
-import Onboarding from './org/Onboarding';
 import Demand from './org/Demand';
 import Receive from './org/Receive';
+import Collectors from './org/Collectors';
 import { Offers, Overview } from './org/OverviewOffers';
-import CollectorView from './CollectorView';
 import { Capacity, Feedback, History, Reach } from './org/Tabs';
 
 const TABS = [
@@ -67,33 +66,18 @@ export default function OrgDashboard({ actorId = 'o1' }) {
           <div className="label">Organisation dashboard</div>
           <h1 className="font-display text-3xl md:text-4xl">{org ? org.name : 'Organisation'}</h1>
           {org && <div className="text-sm text-bone-muted flex items-center gap-2">{org.type} · {org.area}
-            {org.verified
-              ? <span className="px-2 py-0.5 rounded-full bg-pop/15 text-pop text-[11px] font-semibold">Verified receiver</span>
-              : <span className="px-2 py-0.5 rounded-full bg-coral/15 text-coral text-[11px] font-semibold">Pending approval</span>}</div>}
+            <span className="px-2 py-0.5 rounded-full bg-pop/15 text-pop text-[11px] font-semibold">Active receiver</span></div>}
         </div>
         <div className="flex items-center gap-3">
           {sessionId ? <button type="button" onClick={signOut} className="btn-ghost px-4 py-2 rounded-full text-sm">Sign out</button> : (
           <select aria-label="Switch organisation" className="input !w-auto" value={actor} onChange={(e) => { setActor(e.target.value); setTab('overview'); }}>
-            {state.orgs.map((o) => <option key={o.id} value={o.id}>{o.name}{o.verified ? '' : ' (pending)'}</option>)}
+            {state.orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>)}
           <Bell_ userId={actor} />
         </div>
       </header>
 
-      {!org ? <Empty title="Organisation not found" body="Pick one from the switcher." /> : !org.verified ? (
-        <div className="space-y-6">
-          <Card className="p-6 flex gap-4 items-start">
-            <ShieldAlert className="text-coral shrink-0" />
-            <div>
-              <div className="font-display text-xl">Your account is locked until an admin approves it</div>
-              <p className="text-sm text-bone-muted mt-1">Offers, demand and receiving are disabled for unverified organisations. Complete your profile and submit it for review.</p>
-              {org.submitted && <div className="text-pop text-sm mt-2">Submitted. Waiting for admin approval.</div>}
-            </div>
-          </Card>
-          <Onboarding org={org} submitLabel={org.submitted ? 'Update submission' : 'Submit for approval'}
-            onSave={(patch) => { actions.updateOrgCapacity(org.id, patch); actions.say('Profile submitted for admin approval.'); }} />
-        </div>
-      ) : (
+      {!org ? <Empty title="Organisation not found" body="Pick one from the switcher." /> : (
         <>
           <nav className="flex gap-1 overflow-x-auto pb-2 mb-6 border-b border-bone/10" aria-label="Sections">
             {TABS.map(([k, label]) => (
@@ -114,7 +98,7 @@ export default function OrgDashboard({ actorId = 'o1' }) {
               {tab === 'reach' && <Reach d={d} />}
               {tab === 'history' && <History d={d} />}
               {tab === 'feedback' && <Feedback d={d} />}
-              {tab === 'collectors' && <CollectorView />}
+              {tab === 'collectors' && <Collectors org={org} />}
             </motion.div>
           </AnimatePresence>
         </>

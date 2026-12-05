@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useAuth } from '../auth/AuthContext';
 import {
   addCloudDemand,
+  addCloudCollector,
   addCloudProof,
   addCloudUrgentRequest,
   createCloudListing,
@@ -510,6 +511,21 @@ export function StoreProvider({ children }) {
         return;
       }
       run((s) => { const c = byId(s.collectors, collectorId); if (c) c.online = online; });
+    },
+
+    addCollector(data) {
+      if (cloudMode) {
+        cloudRun(() => addCloudCollector(data.orgId, data));
+        return;
+      }
+      run((s) => {
+        const id = nid(s, 'c');
+        s.collectors.push({
+          id, orgId: data.orgId, name: data.name, vehicle: data.vehicle, plate: data.plate, phone: data.phone || '',
+          lat: data.lat, lng: data.lng, online: false, rating: 0, verified: true, trust: 70, completed: 0,
+        });
+        return id;
+      });
     },
 
     // collector arrives at the giver: OTP #1 is generated and shown on the giver screen

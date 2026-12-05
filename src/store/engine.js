@@ -125,7 +125,6 @@ export function rankReceivers(listing, orgs, demands, tasksOpen, now = Date.now(
   const giverPos = listing.pickup;
   const out = [];
   for (const org of orgs) {
-    if (!org.verified) continue;
     const dem = demands.filter(
       (d) => d.orgId === org.id && d.active && d.category === listing.category
     );

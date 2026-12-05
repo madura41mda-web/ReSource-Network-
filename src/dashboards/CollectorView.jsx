@@ -312,8 +312,8 @@ function TasksTab({ collector, state, now, actions, dismissed, dismiss }) {
             {!(collector.online && offers.length) && (
               <Card className="p-5 text-center">
                 <Radar online={collector.online && collector.verified} />
-                <div className="font-display text-lg">{!collector.verified ? 'Awaiting ID approval' : collector.online ? 'Listening for offers' : "You're offline"}</div>
-                <div className="text-sm text-bone-dim">{!collector.verified ? 'An admin must verify your ID before offers are sent.' : collector.online ? 'Nearby pickups appear here with a countdown.' : 'Go online to receive pickup offers.'}</div>
+                <div className="font-display text-lg">{!collector.verified ? 'Waiting to be added' : collector.online ? 'Listening for offers' : "You're offline"}</div>
+                <div className="text-sm text-bone-dim">{!collector.verified ? 'Ask the organisation you work with to add and confirm you before offers are sent.' : collector.online ? 'Nearby pickups appear here with a countdown.' : 'Go online to receive pickup offers.'}</div>
               </Card>
             )}
           </>

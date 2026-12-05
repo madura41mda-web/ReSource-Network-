@@ -1,0 +1,83 @@
+import React, { useState } from 'react';
+import { Card, Field, Magnetic, SectionTitle, Tag } from '../../ui';
+import { useStore } from '../../store/store';
+
+const EMPTY = { name: '', phone: '', vehicle: '', plate: '' };
+
+export default function Collectors({ org }) {
+  const { state, actions } = useStore();
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState(EMPTY);
+  const [confirmed, setConfirmed] = useState(false);
+  const [error, setError] = useState('');
+  const collectors = state.collectors.filter((collector) => collector.orgId === org.id);
+  const update = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
+
+  const submit = () => {
+    if (!form.name.trim() || !form.phone.trim()) return setError('Add the person’s name and phone number.');
+    if (!confirmed) return setError('Confirm that this person has agreed to be added.');
+    actions.addCollector({ ...form, name: form.name.trim(), phone: form.phone.trim(), orgId: org.id, lat: org.lat, lng: org.lng });
+    setForm(EMPTY);
+    setConfirmed(false);
+    setError('');
+    setAdding(false);
+    actions.say('Collector added and confirmed.');
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <SectionTitle>Collectors</SectionTitle>
+        {!adding && <Magnetic onClick={() => setAdding(true)}>Add collector</Magnetic>}
+      </div>
+
+      <Card className="p-6">
+        {adding ? (
+          <div className="space-y-4">
+            <div>
+              <div className="label">Collector onboarding</div>
+              <h2 className="font-display text-2xl">Are you adding this person as a collector?</h2>
+              <p className="text-sm text-bone-muted mt-1">Add them only after they agree to share their details and take pickup offers for your organisation.</p>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <Field label="Full name"><input className="input" value={form.name} onChange={update('name')} autoComplete="name" /></Field>
+              <Field label="Phone"><input className="input" value={form.phone} onChange={update('phone')} type="tel" autoComplete="tel" /></Field>
+              <Field label="Vehicle"><input className="input" value={form.vehicle} onChange={update('vehicle')} placeholder="Bike, auto, van…" /></Field>
+              <Field label="Plate number"><input className="input" value={form.plate} onChange={update('plate')} /></Field>
+            </div>
+            <label className="flex items-start gap-2 text-sm text-bone-muted">
+              <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-1" />
+              <span>I confirm this person has agreed to be added as a collector.</span>
+            </label>
+            {error && <div className="text-sm text-coral" role="alert">{error}</div>}
+            <div className="flex gap-2">
+              <Magnetic onClick={submit}>Add and confirm person</Magnetic>
+              <Magnetic variant="ghost" onClick={() => { setAdding(false); setError(''); }}>Cancel</Magnetic>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <div className="label">Organisation-managed people</div>
+            <p className="text-sm text-bone-muted">Collectors are added and confirmed here. They do not wait for a separate admin approval.</p>
+          </div>
+        )}
+      </Card>
+
+      <div className="grid md:grid-cols-2 gap-4">
+        {collectors.map((collector) => (
+          <Card key={collector.id} className="p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="font-display text-xl">{collector.name}</div>
+                <div className="text-sm text-bone-muted">{collector.vehicle || 'Vehicle not set'} · {collector.plate || 'Plate not set'}</div>
+                <div className="text-xs text-bone-dim mt-1">{collector.phone}</div>
+              </div>
+              <Tag tone="pop">Confirmed</Tag>
+            </div>
+          </Card>
+        ))}
+        {!collectors.length && <Card className="p-5 text-sm text-bone-dim">No collectors added yet.</Card>}
+      </div>
+    </div>
+  );
+}

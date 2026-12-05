@@ -66,7 +66,7 @@ export default function AdminView() {
   const closedDisputes = state.disputes.filter((d) => d.status !== 'open');
   const held = state.payouts.filter((p) => p.status === 'HELD_CAP');
   const platformFees = state.payouts.filter((p) => p.status === 'PAID').reduce((a, p) => a + p.platformFee, 0);
-  const pendingTotal = [...state.givers, ...state.orgs, ...state.collectors].filter((x) => !x.verified).length;
+  const pendingTotal = state.givers.filter((x) => !x.verified).length;
 
   const approve = (kind, id, n) => { actions.approve(kind, id); actions.say(`${n} approved.`); };
   const resolve = (id, outcome) => { actions.resolveDispute(id, outcome); actions.say(outcome === 'release' ? 'Dispute resolved, payment released.' : 'Dispute resolved, delivery cancelled.'); };
@@ -99,11 +99,9 @@ export default function AdminView() {
       </section>
 
       <section>
-        <SectionTitle>Approvals</SectionTitle>
-        <div className="grid md:grid-cols-3 gap-4">
+        <SectionTitle>Approvals · givers</SectionTitle>
+        <div className="grid md:grid-cols-1 gap-4">
           <ApprovalColumn title="Givers" kind="giver" items={state.givers} docKey="licence" onApprove={approve} />
-          <ApprovalColumn title="Organisations" kind="org" items={state.orgs} docKey="registration" onApprove={approve} />
-          <ApprovalColumn title="Collectors" kind="collector" items={state.collectors} docKey="plate" onApprove={approve} />
         </div>
       </section>
 

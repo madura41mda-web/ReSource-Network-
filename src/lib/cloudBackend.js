@@ -44,7 +44,7 @@ const mapOrg = (r) => ({
 
 const mapCollector = (r) => ({
   id: r.id, name: r.name, vehicle: r.vehicle, plate: r.plate, phone: r.phone,
-  lat: r.lat, lng: r.lng, online: !!r.online, rating: Number(r.rating || 0),
+  lat: r.lat, lng: r.lng, orgId: r.org_id || null, online: !!r.online, rating: Number(r.rating || 0),
   verified: !!r.verified, trust: Number(r.trust ?? 70), completed: Number(r.completed || 0),
 });
 
@@ -212,6 +212,20 @@ export async function respondToCloudOffer(offerId, accept, reason = '') {
 
 export async function setCloudCollectorOnline(collectorId, online) {
   const { error } = await supabase.from('collectors').update({ online }).eq('id', collectorId);
+  if (error) throw new Error(`collectors: ${error.message}`);
+}
+
+export async function addCloudCollector(orgId, data) {
+  const { error } = await supabase.from('collectors').insert({
+    org_id: orgId,
+    name: data.name,
+    vehicle: data.vehicle,
+    plate: data.plate,
+    phone: data.phone || null,
+    lat: data.lat,
+    lng: data.lng,
+    verified: true,
+  });
   if (error) throw new Error(`collectors: ${error.message}`);
 }
 

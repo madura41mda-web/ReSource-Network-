@@ -38,7 +38,7 @@ create table if not exists orgs (
   name text not null, type text, area text, address text,
   lat double precision, lng double precision,
   registration text, contact text, phone text,
-  verified boolean not null default false,
+  verified boolean not null default true,
   categories item_category[] not null default '{cooked}',
   veg_only boolean not null default false,
   avoid_allergens text[] not null default '{}',
@@ -52,6 +52,7 @@ create table if not exists orgs (
 create table if not exists collectors (
   id uuid primary key default gen_random_uuid(),
   user_id uuid unique references auth.users(id) on delete set null,
+  org_id uuid references orgs(id) on delete set null,
   name text not null, vehicle text, plate text, phone text,
   lat double precision, lng double precision,
   online boolean not null default false,
@@ -238,6 +239,60 @@ create or replace function my_collector_id() returns uuid
 language sql stable security definer set search_path = public as
 $$ select id from collectors where user_id = auth.uid() $$;
 
+-- Cross-table RLS checks live outside the exposed public schema so listings and
+-- offers do not recursively invoke one another's policies.
+create schema if not exists private;
+revoke all on schema private from public;
+
+create or replace function private.is_my_giver_listing(p_listing_id uuid)
+returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.listings l
+    where l.id = $1 and l.giver_id = public.my_giver_id()
+  )
+$$;
+
+create or replace function private.is_my_org_listing(p_listing_id uuid)
+returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.listings l
+    where l.id = $1 and l.org_id = public.my_org_id()
+  )
+$$;
+
+create or replace function private.has_org_offer_for_listing(p_listing_id uuid)
+returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.offers o
+    where o.listing_id = $1
+      and (o.org_id = public.my_org_id()
+        or (o.kind = 'org'::public.offer_kind and o.target_id = public.my_org_id()))
+  )
+$$;
+
+create or replace function private.is_my_collector_listing(p_listing_id uuid)
+returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.offers o
+    where o.listing_id = $1
+      and o.kind = 'collector'::public.offer_kind
+      and o.target_id = public.my_collector_id()
+  ) or exists (
+    select 1 from public.tasks t
+    where t.listing_id = $1 and t.collector_id = public.my_collector_id()
+  )
+$$;
+
+grant usage on schema private to authenticated;
+grant execute on function private.is_my_giver_listing(uuid) to authenticated;
+grant execute on function private.is_my_org_listing(uuid) to authenticated;
+grant execute on function private.has_org_offer_for_listing(uuid) to authenticated;
+grant execute on function private.is_my_collector_listing(uuid) to authenticated;
+
 -- ===== 4. Business rules (mirror src/store/engine.js) =====
 create or replace function haversine_km(lat1 float8, lng1 float8, lat2 float8, lng2 float8)
 returns numeric language sql immutable as $$
@@ -417,6 +472,10 @@ create policy orgs_task_read on orgs for select using (id in (select org_id from
 
 drop policy if exists collectors_own on collectors;
 create policy collectors_own on collectors for all using (user_id = auth.uid() or is_admin()) with check (user_id = auth.uid() or is_admin());
+drop policy if exists collectors_org_manage on collectors;
+create policy collectors_org_manage on collectors for all to authenticated
+  using (org_id = my_org_id())
+  with check (org_id = my_org_id() and user_id is null and verified = true);
 drop policy if exists collectors_task_read on collectors;
 create policy collectors_task_read on collectors for select using (id in (select collector_id from tasks where giver_id = my_giver_id() or org_id = my_org_id()));
 
@@ -433,19 +492,21 @@ create policy demands_own on demands for all using (org_id = my_org_id() or is_a
 
 -- listings
 drop policy if exists listings_giver on listings;
-create policy listings_giver on listings for all using (giver_id = my_giver_id() or is_admin()) with check (giver_id = my_giver_id() or is_admin());
+create policy listings_giver on listings for all to authenticated
+  using (giver_id = (select public.my_giver_id()) or (select public.is_admin()))
+  with check (giver_id = (select public.my_giver_id()) or (select public.is_admin()));
 drop policy if exists listings_org_read on listings;
-create policy listings_org_read on listings for select using (org_id = my_org_id());
+create policy listings_org_read on listings for select to authenticated
+  using (org_id = (select public.my_org_id()));
 drop policy if exists listings_org_offer_read on listings;
-create policy listings_org_offer_read on listings for select using (
-  id in (select listing_id from offers where org_id = my_org_id())
-);
+create policy listings_org_offer_read on listings for select to authenticated
+  using ((select private.has_org_offer_for_listing(id)));
 drop policy if exists listings_collector_read on listings;
-create policy listings_collector_read on listings for select using (
-  id in (select listing_id from offers where kind = 'collector' and target_id = my_collector_id())
-  or id in (select listing_id from tasks where collector_id = my_collector_id()));
+create policy listings_collector_read on listings for select to authenticated
+  using ((select private.is_my_collector_listing(id)));
 drop policy if exists listings_sponsor_read on listings;
-create policy listings_sponsor_read on listings for select using (exists (select 1 from sponsors where user_id = auth.uid()));
+create policy listings_sponsor_read on listings for select to authenticated
+  using (exists (select 1 from sponsors where user_id = (select auth.uid())));
 
 -- tasks: participants read; collector/giver/org may update their own task
 drop policy if exists tasks_read on tasks;
@@ -457,19 +518,25 @@ create policy tasks_update on tasks for update using (collector_id = my_collecto
 
 -- offers: target (org or collector) and the listing's giver can read; target responds
 drop policy if exists offers_read on offers;
-create policy offers_read on offers for select using (
-  target_id in (coalesce(my_org_id(), '00000000-0000-0000-0000-000000000000'), coalesce(my_collector_id(), '00000000-0000-0000-0000-000000000000'))
-  or listing_id in (select id from listings where giver_id = my_giver_id()) or is_admin());
+create policy offers_read on offers for select to authenticated using (
+  target_id in (coalesce((select public.my_org_id()), '00000000-0000-0000-0000-000000000000'), coalesce((select public.my_collector_id()), '00000000-0000-0000-0000-000000000000'))
+  or (select private.is_my_giver_listing(listing_id)) or (select public.is_admin()));
 drop policy if exists offers_insert on offers;
-create policy offers_insert on offers for insert with check (
-  listing_id in (select id from listings where giver_id = my_giver_id())
-  or (kind = 'collector' and org_id = my_org_id() and listing_id in (select id from listings where org_id = my_org_id()))
-  or is_admin()
+create policy offers_insert on offers for insert to authenticated with check (
+  (select private.is_my_giver_listing(listing_id))
+  or (kind = 'collector' and org_id = (select public.my_org_id()) and (select private.is_my_org_listing(listing_id)))
+  or (select public.is_admin())
 );
 drop policy if exists offers_update on offers;
-create policy offers_update on offers for update using (
-  target_id in (coalesce(my_org_id(), '00000000-0000-0000-0000-000000000000'), coalesce(my_collector_id(), '00000000-0000-0000-0000-000000000000'))
-  or listing_id in (select id from listings where giver_id = my_giver_id()) or is_admin());
+create policy offers_update on offers for update to authenticated
+  using (
+    target_id in (coalesce((select public.my_org_id()), '00000000-0000-0000-0000-000000000000'), coalesce((select public.my_collector_id()), '00000000-0000-0000-0000-000000000000'))
+    or (select private.is_my_giver_listing(listing_id)) or (select public.is_admin())
+  )
+  with check (
+    target_id in (coalesce((select public.my_org_id()), '00000000-0000-0000-0000-000000000000'), coalesce((select public.my_collector_id()), '00000000-0000-0000-0000-000000000000'))
+    or (select private.is_my_giver_listing(listing_id)) or (select public.is_admin())
+  );
 
 -- proofs: participants read and insert; never update/delete (trigger)
 drop policy if exists proofs_read on proofs;

@@ -160,7 +160,11 @@ export default function AuthForm({ role }) {
                 </div>
               </div>
             )}
-            <p className="text-xs text-bone-dim">New accounts are reviewed by an admin before {role === 'giver' ? 'posting' : 'receiving'} is enabled.</p>
+            <p className="text-xs text-bone-dim">
+              {role === 'giver'
+                ? 'New giver accounts are reviewed by an admin before posting is enabled.'
+                : 'Organisation accounts are active immediately after email confirmation.'}
+            </p>
           </>
         )}
 
