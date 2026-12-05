@@ -27,7 +27,7 @@ create table if not exists givers (
   name text not null, type text, area text, address text,
   lat double precision, lng double precision,
   licence text, phone text, hours text,
-  verified boolean not null default false,
+  verified boolean not null default true,
   trust int not null default 70 check (trust between 0 and 100),
   created_at timestamptz not null default now()
 );

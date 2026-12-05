@@ -66,9 +66,6 @@ export default function AdminView() {
   const closedDisputes = state.disputes.filter((d) => d.status !== 'open');
   const held = state.payouts.filter((p) => p.status === 'HELD_CAP');
   const platformFees = state.payouts.filter((p) => p.status === 'PAID').reduce((a, p) => a + p.platformFee, 0);
-  const pendingTotal = state.givers.filter((x) => !x.verified).length;
-
-  const approve = (kind, id, n) => { actions.approve(kind, id); actions.say(`${n} approved.`); };
   const resolve = (id, outcome) => { actions.resolveDispute(id, outcome); actions.say(outcome === 'release' ? 'Dispute resolved, payment released.' : 'Dispute resolved, delivery cancelled.'); };
 
   return (
@@ -79,7 +76,7 @@ export default function AdminView() {
           <h1 className="font-display text-4xl">Admin console</h1>
         </div>
         <div className="flex gap-2">
-          <Tag tone={pendingTotal ? 'coral' : 'pop'}>{pendingTotal} awaiting approval</Tag>
+          <Tag tone="pop">Accounts self-activate</Tag>
           <Tag tone={openDisputes.length ? 'coral' : 'pop'}>{openDisputes.length} open disputes</Tag>
         </div>
       </motion.div>
@@ -95,13 +92,6 @@ export default function AdminView() {
           <Stat label="Collector earnings" value={totals.earnings} prefix="₹" accent="sky" hint={`${totals.collectorsPaid} collectors`} />
           <Stat label="Platform fees" value={platformFees} prefix="₹" decimals={0} accent="bone" />
           <Stat label="Cost per meal" value={totals.costPerMeal} prefix="₹" decimals={2} accent="coral" />
-        </div>
-      </section>
-
-      <section>
-        <SectionTitle>Approvals · givers</SectionTitle>
-        <div className="grid md:grid-cols-1 gap-4">
-          <ApprovalColumn title="Givers" kind="giver" items={state.givers} docKey="licence" onApprove={approve} />
         </div>
       </section>
 

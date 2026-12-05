@@ -162,6 +162,7 @@ function mapListingInsert(giverId, form, giver) {
 }
 
 export async function createCloudListing(giverId, form) {
+  if (!uuid(giverId)) throw new Error('Your cloud giver profile is not loaded yet. Refresh and try again.');
   const giver = await readOne('givers', 'id', giverId);
   if (!giver) throw new Error('Your giver profile is not available yet.');
   const { data: row, error } = await supabase.from('listings').insert(mapListingInsert(giverId, form, giver)).select('*').single();

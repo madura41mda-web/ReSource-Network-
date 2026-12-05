@@ -279,16 +279,16 @@ export function Settings({ giver, actions }) {
   );
 }
 
-/* ---------------- Onboarding (unverified giver) ---------------- */
+/* ---------------- Profile editor ---------------- */
 export function Onboarding({ giver }) {
   const [f, setF] = useLocal(`rs_onboard_${giver.id}`, { name: giver.name, type: giver.type, address: giver.address, contact: giver.phone });
   const [sent, setSent] = useLocal(`rs_onboard_sent_${giver.id}`, false);
   const types = ['Restaurant', 'Caterer'];
   return (
     <Card className="p-6 max-w-2xl mx-auto mt-6">
-      <div className="inline-flex items-center gap-2 text-coral text-xs font-semibold uppercase tracking-wider"><span className="w-2 h-2 rounded-full bg-coral pulse-dot" />Verification pending</div>
-      <h2 className="font-display text-2xl mt-2">Finish onboarding to start posting</h2>
-      <p className="text-sm text-bone-muted mt-1">Posting is locked until an admin approves your business profile.</p>
+      <div className="inline-flex items-center gap-2 text-pop text-xs font-semibold uppercase tracking-wider"><span className="w-2 h-2 rounded-full bg-pop pulse-dot" />Business profile</div>
+      <h2 className="font-display text-2xl mt-2">Keep your profile current</h2>
+      <p className="text-sm text-bone-muted mt-1">Your account is active. Update these details whenever your business changes.</p>
       <div className="grid sm:grid-cols-2 gap-4 mt-5">
         <div><span className="label">Business name</span><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
         <div><span className="label">Type</span><div className="flex flex-wrap gap-1.5 pt-1">{types.map((t) => <Chip key={t} active={f.type === t} onClick={() => setF({ ...f, type: t })}>{t}</Chip>)}</div></div>
@@ -296,8 +296,8 @@ export function Onboarding({ giver }) {
         <div><span className="label">Contact</span><input className="input" value={f.contact} onChange={(e) => setF({ ...f, contact: e.target.value })} /></div>
       </div>
       <div className="mt-5 flex items-center gap-3">
-        <Magnetic disabled={sent} onClick={() => setSent(true)}>{sent ? 'Submitted for review' : 'Submit for approval'}</Magnetic>
-        {sent && <Tag tone="sky">An admin will review it. Switch to Admin to approve.</Tag>}
+        <Magnetic disabled={sent} onClick={() => setSent(true)}>{sent ? 'Saved' : 'Save profile'}</Magnetic>
+        {sent && <Tag tone="sky">Profile saved.</Tag>}
       </div>
     </Card>
   );

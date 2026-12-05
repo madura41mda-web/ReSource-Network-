@@ -50,9 +50,10 @@ function Bell_({ userId }) {
 export default function OrgDashboard({ actorId = 'o1' }) {
   const { state, actions } = useStore();
   const sessionId = useSessionActor('org');
-  const { signOut } = useAuth();
+  const { signOut, session } = useAuth();
+  const cloudSession = session?.provider === 'supabase';
   const [actorSel, setActor] = useState(actorId);
-  const actor = sessionId || actorSel;
+  const actor = sessionId || (cloudSession ? null : actorSel);
   const [tab, setTab] = useState('overview');
   const d = useMemo(() => buildOrgData(state, actor), [state, actor]);
   const org = d.org;

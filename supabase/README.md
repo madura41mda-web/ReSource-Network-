@@ -35,7 +35,7 @@ update profiles set role = 'admin' where id = (select id from auth.users where e
 ## What is included
 - When `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are present, the app uses Supabase Auth and the live tables automatically. `@demo.in` accounts continue to use the local demo workspace.
 - Tables for every store entity, with row level security on all of them.
-- Users cannot change their own `verified`, `trust` or role. Admins approve accounts.
+- Giver and organisation accounts are active after signup; collectors are added and confirmed by their organisation. Users cannot change their own `verified`, `trust` or role.
 - `compute_commission`, `haversine_km`, `quantity_mismatch` match `src/store/engine.js`.
 - Daily payout caps (1500 collector, 3000 giver) hold excess payouts as `HELD_CAP`.
 - Proofs are append-only. A pickup quantity more than 15% off opens a dispute.

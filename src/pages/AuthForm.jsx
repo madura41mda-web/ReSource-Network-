@@ -29,7 +29,7 @@ const CFG = {
 export default function AuthForm({ role }) {
   const cfg = CFG[role];
   const nav = useNavigate();
-  const { signIn, signUp, emailTaken, resendConfirmation, authError } = useAuth();
+  const { signIn, signUp, emailTaken, resendConfirmation, authError, cloudEnabled } = useAuth();
   const { actions } = useStore();
   const [mode, setMode] = useState('in');
   const [f, setF] = useState({ type: cfg.types[0], area: 'Indiranagar', categories: ['cooked'], avoidAllergens: [], vegOnly: false, dailyIntake: 100, peopleCapacity: 50, storage: 'Dry', email: '', password: '', confirm: '' });
@@ -75,7 +75,7 @@ export default function AuthForm({ role }) {
         if (await emailTaken(role, f.email)) { setErr({ email: 'An account with this email already exists.' }); return; }
         const [lat, lng] = typeof geo === 'object' && geo ? [geo.lat, geo.lng] : AREAS[f.area];
         const data = { ...f, name: f.name.trim(), lat, lng };
-        const id = role === 'giver' ? actions.registerGiver(data) : actions.registerOrg(data);
+        const id = cloudEnabled ? undefined : role === 'giver' ? actions.registerGiver(data) : actions.registerOrg(data);
         const created = await signUp(role, { ...data, email: f.email, password: f.password, id });
         if (created?.pendingConfirmation) {
           setErr({ form: 'Account created. Check your email to confirm it, then sign in.' });
@@ -160,11 +160,7 @@ export default function AuthForm({ role }) {
                 </div>
               </div>
             )}
-            <p className="text-xs text-bone-dim">
-              {role === 'giver'
-                ? 'New giver accounts are reviewed by an admin before posting is enabled.'
-                : 'Organisation accounts are active immediately after email confirmation.'}
-            </p>
+            <p className="text-xs text-bone-dim">Accounts are active immediately after email confirmation.</p>
           </>
         )}
 

@@ -5,7 +5,7 @@ import { Card, Countdown, Empty, EventFeed, Magnetic, SectionTitle, Stat, Status
 import { useAuth, useSessionActor } from '../auth/AuthContext';
 import PostForm from './giver/PostForm';
 import LiveBoard from './giver/LiveBoard';
-import { History, Impact, Onboarding, Rewards, Settings } from './giver/Reports';
+import { History, Impact, Rewards, Settings } from './giver/Reports';
 import { ACTIVE, toLocalInput } from './giver/helpers';
 
 const TABS = [
@@ -110,12 +110,16 @@ function Overview({ state, now, giver, onPost, goLive }) {
 export default function GiverDashboard({ actorId = 'g1' }) {
   const { state, now, actions } = useStore();
   const sessionId = useSessionActor('giver');
-  const { signOut } = useAuth();
+  const { signOut, session } = useAuth();
+  const cloudSession = session?.provider === 'supabase';
   const [actor, setActor] = useState(actorId);
   const [tab, setTab] = useState('overview');
   const [prefill, setPrefill] = useState(null);
-  const giver = state.givers.find((g) => g.id === (sessionId || actor)) || state.givers[0];
-  const notes = useMemo(() => state.notifications.filter((n) => n.userId === giver.id), [state.notifications, giver.id]);
+  const giver = state.givers.find((g) => g.id === (sessionId || actor)) || (!cloudSession ? state.givers[0] : null);
+  const notes = useMemo(() => state.notifications.filter((n) => n.userId === giver?.id), [state.notifications, giver?.id]);
+  if (!giver) {
+    return <div className="max-w-xl mx-auto px-4 py-24"><Card className="p-6 text-center"><div className="font-display text-2xl">Giver profile is still loading</div><p className="text-sm text-bone-muted mt-2">Refresh once the deployment has finished loading its Supabase profile.</p></Card></div>;
+  }
   const activeCount = state.listings.filter((l) => l.giverId === giver.id && ['POSTED', 'MATCHED', 'ACCEPTED', 'ESCALATED', 'PICKED_UP'].includes(l.status)).length;
 
   const repost = (l) => {
@@ -140,7 +144,7 @@ export default function GiverDashboard({ actorId = 'g1' }) {
               return g ? <option key={id} value={id}>{g.name}{g.verified ? '' : ' (pending)'}</option> : null;
             })}
           </select>)}
-          {giver.verified ? <span className="text-[11px] px-2.5 py-1 rounded-full bg-pop/15 text-pop font-semibold">Verified giver</span> : <span className="text-[11px] px-2.5 py-1 rounded-full bg-coral/20 text-coral font-semibold">Pending</span>}
+          <span className="text-[11px] px-2.5 py-1 rounded-full bg-pop/15 text-pop font-semibold">Active giver</span>
         </div>
         <div className="flex items-center gap-2">
         {sessionId && <button type="button" onClick={signOut} className="btn-ghost px-4 py-2 rounded-full text-sm">Sign out</button>}
@@ -148,16 +152,7 @@ export default function GiverDashboard({ actorId = 'g1' }) {
         </div>
       </div>
 
-      {!giver.verified ? (
-        <div>
-          <div role="status" className="card p-4 mb-4 text-sm border-coral/40 text-coral">Pending verification. An admin must approve your account before you can post surplus.</div>
-          <Onboarding key={giver.id} giver={giver} />
-          <div className="text-center mt-4">
-            <Magnetic variant="ghost" onClick={() => actions.approve('giver', giver.id)}>Demo: approve as admin</Magnetic>
-          </div>
-        </div>
-      ) : (
-        <>
+      <>
           <div className="flex gap-1 overflow-x-auto pb-2 mb-5 border-b border-bone/8" role="tablist">
             {TABS.map(([k, label]) => (
               <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cx('relative px-4 py-2.5 text-sm whitespace-nowrap transition-colors', tab === k ? 'text-pop' : 'text-bone-muted hover:text-bone')}>
@@ -179,8 +174,7 @@ export default function GiverDashboard({ actorId = 'g1' }) {
               {tab === 'settings' && <Settings giver={giver} actions={actions} />}
             </motion.div>
           </AnimatePresence>
-        </>
-      )}
+      </>
     </div>
   );
 }
