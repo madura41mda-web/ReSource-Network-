@@ -1,0 +1,536 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { buildSeed } from './seed';
+import {
+  CONFIG, CATEGORIES, computeCommission, etaMinutes, haversineKm, hashOtp, makeOtp,
+  minutesBetween, quantityMismatch, rankCollectors, rankReceivers, validateListing,
+} from './engine';
+
+const KEY = 'resource_network_v2';
+const CHANNEL = 'resource_network_sync';
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const s = JSON.parse(raw);
+      if (s.version === 1) return s;
+    }
+  } catch { /* fall through to seed */ }
+  return buildSeed();
+}
+
+const Ctx = createContext(null);
+
+// ---------- pure helpers over a draft state (mutated in place on a deep clone) ----------
+const nid = (s, p) => `${p}-${(s.seq++).toString(36).toUpperCase()}${Math.floor(Math.random() * 90 + 10)}`;
+
+function emit(s, type, data = {}) {
+  s.events.unshift({ id: nid(s, 'EV'), type, at: Date.now(), ...data });
+  if (s.events.length > 120) s.events.length = 120;
+}
+
+function notify(s, userId, type, title, body, listingId) {
+  s.notifications.unshift({ id: nid(s, 'N'), userId, type, title, body, listingId, at: Date.now(), read: false });
+  if (s.notifications.length > 200) s.notifications.length = 200;
+}
+
+const byId = (arr, id) => arr.find((x) => x.id === id);
+
+function openTasks(s) {
+  return s.tasks.filter((t) => !t.deliveredAt && !t.cancelled);
+}
+
+function offerReceiver(s, listing) {
+  const excluded = listing.excludedOrgs || [];
+  const open = openTasks(s);
+  const ranked = rankReceivers(listing, s.orgs, s.demands, open).filter((r) => !excluded.includes(r.org.id));
+  if (!ranked.length) {
+    listing.flag = 'NO_RECEIVER';
+    listing.status = 'POSTED';
+    emit(s, 'listing.escalated', { listingId: listing.id, reason: 'no receiver' });
+    notify(s, listing.giverId, 'escalated', 'No receiving organisation found', 'Try again later or cancel this listing.', listing.id);
+    return;
+  }
+  const top = ranked[0];
+  listing.flag = null;
+  listing.status = 'MATCHED';
+  listing.orgId = top.org.id;
+  const offer = {
+    id: nid(s, 'OF'), listingId: listing.id, kind: 'org', targetId: top.org.id, status: 'pending',
+    createdAt: Date.now(), expiresAt: Date.now() + CONFIG.offerSeconds * 1000, km: top.km, demandScore: top.demandScore,
+  };
+  s.offers.unshift(offer);
+  emit(s, 'listing.matched', { listingId: listing.id, orgId: top.org.id });
+  emit(s, 'offer.sent', { listingId: listing.id, to: top.org.id, kind: 'org' });
+  notify(s, top.org.id, 'offer', 'New surplus offer', `${listing.quantity} ${listing.unit} of ${listing.description}`, listing.id);
+  notify(s, listing.giverId, 'matched', 'Matched with a receiver', `${top.org.name} (${top.km} km) has been offered your surplus.`, listing.id);
+  // auto-accept rule
+  if (s.autoAccept[top.org.id] && top.demandScore > 0) {
+    offer.autoAccepted = true;
+    acceptOrgOffer(s, offer);
+  }
+}
+
+function offerCollector(s, listing) {
+  const org = byId(s.orgs, listing.orgId);
+  const busy = openTasks(s).map((t) => t.collectorId);
+  const attempts = listing.collectorAttempts || [];
+  const ranked = rankCollectors(listing, s.collectors, org, busy, attempts);
+  if (!ranked.length || attempts.length >= CONFIG.maxCollectorAttempts) {
+    listing.flag = 'NO_COLLECTOR';
+    listing.status = 'ESCALATED';
+    emit(s, 'listing.escalated', { listingId: listing.id, reason: 'no collector' });
+    notify(s, listing.giverId, 'escalated', 'No collector found', 'Nobody accepted in time. Try again or cancel.', listing.id);
+    return;
+  }
+  const top = ranked[0];
+  listing.flag = null;
+  if (attempts.length > 0) listing.status = 'ESCALATED';
+  const minutesLeft = minutesBetween(Date.now(), listing.safeUntil);
+  const pay = computeCommission({ minutesLeft, km: top.kmToGiver + top.kmToOrg, verifiedMeals: listing.quantity, isFood: CATEGORIES[listing.category]?.food });
+  s.offers.unshift({
+    id: nid(s, 'OF'), listingId: listing.id, kind: 'collector', targetId: top.collector.id, status: 'pending',
+    createdAt: Date.now(), expiresAt: Date.now() + CONFIG.offerSeconds * 1000,
+    kmToGiver: top.kmToGiver, kmToOrg: top.kmToOrg, collectorPay: pay.collectorPay, orgId: org.id,
+  });
+  emit(s, 'offer.sent', { listingId: listing.id, to: top.collector.id, kind: 'collector' });
+  notify(s, top.collector.id, 'offer', 'New pickup offer', `${listing.description} · pays ₹${pay.collectorPay}`, listing.id);
+}
+
+function acceptOrgOffer(s, offer) {
+  const listing = byId(s.listings, offer.listingId);
+  offer.status = 'accepted';
+  emit(s, 'offer.accepted', { listingId: listing.id, by: offer.targetId, kind: 'org' });
+  notify(s, listing.giverId, 'accepted', 'Receiver accepted', 'Finding a collector now.', listing.id);
+  offerCollector(s, listing);
+}
+
+function expireOffers(s, now) {
+  let changed = false;
+  for (const offer of s.offers) {
+    if (offer.status !== 'pending' || offer.expiresAt > now) continue;
+    changed = true;
+    offer.status = 'expired';
+    const listing = byId(s.listings, offer.listingId);
+    if (!listing) continue;
+    emit(s, 'offer.expired', { listingId: listing.id, to: offer.targetId, kind: offer.kind });
+    if (offer.kind === 'org') {
+      listing.excludedOrgs = [...(listing.excludedOrgs || []), offer.targetId];
+      offerReceiver(s, listing);
+    } else {
+      listing.collectorAttempts = [...(listing.collectorAttempts || []), offer.targetId];
+      offerCollector(s, listing);
+    }
+  }
+  // expire listings past safe-until that were never picked up
+  for (const l of s.listings) {
+    if (['POSTED', 'MATCHED', 'ESCALATED', 'ACCEPTED'].includes(l.status) && l.safeUntil < now) {
+      changed = true;
+      l.status = 'EXPIRED';
+      s.offers.filter((o) => o.listingId === l.id && o.status === 'pending').forEach((o) => { o.status = 'expired'; });
+      const task = s.tasks.find((t) => t.listingId === l.id && !t.deliveredAt);
+      if (task) task.cancelled = true;
+      emit(s, 'listing.expired', { listingId: l.id });
+      notify(s, l.giverId, 'expired', 'Listing expired', `${l.description} passed its safe-until time.`, l.id);
+    }
+  }
+  return changed;
+}
+
+function dayStart() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return +d;
+}
+
+function finalizePayment(s, task, listing) {
+  const verifiedMeals = task.deliveredQty;
+  const minutesLeft = Math.max(0, minutesBetween(task.acceptedAt, listing.safeUntil));
+  const km = task.km;
+  const c = computeCommission({ minutesLeft, km, verifiedMeals, isFood: CATEGORIES[listing.category]?.food });
+  const today = dayStart();
+  const paidToday = (key, id, field) =>
+    s.payouts.filter((p) => p[key] === id && p.at >= today && p.status === 'PAID').reduce((a, p) => a + p[field], 0);
+  const capC = paidToday('collectorId', task.collectorId, 'collectorPay') + c.collectorPay > CONFIG.dailyPayoutCapCollector;
+  const capG = paidToday('giverId', task.giverId, 'giverReward') + c.giverReward > CONFIG.dailyPayoutCapGiver;
+  const held = capC || capG;
+  listing.status = 'VERIFIED';
+  emit(s, 'listing.verified', { listingId: listing.id });
+  const payout = {
+    id: nid(s, 'PAY'), taskId: task.id, collectorId: task.collectorId, giverId: task.giverId,
+    collectorPay: c.collectorPay, giverReward: c.giverReward, platformFee: c.platformFee, sponsorCost: c.sponsorCost,
+    urgency: c.urgency, meals: verifiedMeals, status: held ? 'HELD_CAP' : 'PAID', at: Date.now(),
+  };
+  s.payouts.unshift(payout);
+  if (!held) {
+    listing.status = 'PAID';
+    s.sponsor.used += c.sponsorCost;
+    emit(s, 'payout.released', { listingId: listing.id, payoutId: payout.id });
+    notify(s, task.giverId, 'reward', 'Reward credited (simulated)', `₹${c.giverReward} for ${verifiedMeals} verified meals.`, listing.id);
+    notify(s, task.collectorId, 'payout', 'Payout credited (simulated)', `₹${c.collectorPay} for delivery ${task.id}.`, listing.id);
+  } else {
+    notify(s, task.giverId, 'cap', 'Daily payout cap reached', 'This payout is held for admin review.', listing.id);
+  }
+  const org = byId(s.orgs, task.orgId);
+  if (org) org.receivedToday = (org.receivedToday || 0) + verifiedMeals;
+  const dem = s.demands.find((d) => d.orgId === task.orgId && d.category === listing.category && d.active);
+  if (dem) dem.fulfilledToday = (dem.fulfilledToday || 0) + verifiedMeals;
+  const col = byId(s.collectors, task.collectorId);
+  if (col) col.completed += 1;
+}
+
+// ---------- provider ----------
+export function StoreProvider({ children }) {
+  const [state, setState] = useState(load);
+  const [now, setNow] = useState(Date.now());
+  const [toast, setToast] = useState(null);
+  const chan = useRef(null);
+  const skipBroadcast = useRef(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  // cross-tab live sync
+  useEffect(() => {
+    try { chan.current = new BroadcastChannel(CHANNEL); } catch { chan.current = null; }
+    const onMsg = (e) => {
+      if (e.data?.type === 'state') { skipBroadcast.current = true; setState(e.data.state); }
+    };
+    const onStorage = (e) => {
+      if (e.key === KEY && e.newValue) { skipBroadcast.current = true; try { setState(JSON.parse(e.newValue)); } catch { /* ignore */ } }
+    };
+    chan.current?.addEventListener('message', onMsg);
+    window.addEventListener('storage', onStorage);
+    return () => { chan.current?.close(); window.removeEventListener('storage', onStorage); };
+  }, []);
+
+  useEffect(() => {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* quota */ }
+    if (skipBroadcast.current) { skipBroadcast.current = false; return; }
+    chan.current?.postMessage({ type: 'state', state });
+  }, [state]);
+
+  // ticking clock: drives countdowns and escalation
+  useEffect(() => {
+    const id = setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      const cur = stateRef.current;
+      const need = cur.offers.some((o) => o.status === 'pending' && o.expiresAt <= t)
+        || cur.listings.some((l) => ['POSTED', 'MATCHED', 'ESCALATED', 'ACCEPTED'].includes(l.status) && l.safeUntil < t);
+      if (need) mutate((s) => { expireOffers(s, t); });
+    }, 1000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const say = useCallback((message, tone = 'ok') => {
+    const id = Date.now() + Math.random();
+    setToast({ id, message, tone });
+    setTimeout(() => setToast((p) => (p && p.id === id ? null : p)), 3400);
+  }, []);
+
+  // run a mutation on a deep clone; returns whatever fn returns
+  const mutate = useCallback((fn) => {
+    let result;
+    setState((prev) => {
+      const s = structuredClone(prev);
+      result = fn(s);
+      return s;
+    });
+    return result;
+  }, []);
+
+  // Actions run against the latest ref state so they can return results synchronously.
+  const run = useCallback((fn) => {
+    const s = structuredClone(stateRef.current);
+    const result = fn(s);
+    stateRef.current = s;
+    setState(s);
+    return result;
+  }, []);
+
+  const actions = useMemo(() => ({
+    say,
+
+    postListing(giverId, form) {
+      const errors = validateListing(form);
+      if (Object.keys(errors).length) return { ok: false, errors };
+      return run((s) => {
+        const giver = byId(s.givers, giverId);
+        const cat = CATEGORIES[form.category];
+        const listing = {
+          id: nid(s, 'L'), giverId, category: form.category, description: form.description.trim(),
+          quantity: Number(form.quantity), unit: form.unit || cat.unit, diet: form.diet || 'veg',
+          allergens: form.allergens || [], cookedAt: form.cookedAt ? +new Date(form.cookedAt) : null,
+          safeUntil: +form.safeUntil, postedAt: Date.now(), mealType: form.mealType || null,
+          pickup: { lat: giver.lat, lng: giver.lng, address: form.address || giver.address },
+          notes: form.notes || '', photo: form.photo || null, status: 'POSTED', orgId: null, taskId: null,
+          flag: null, excludedOrgs: [], collectorAttempts: [],
+        };
+        s.listings.unshift(listing);
+        emit(s, 'listing.created', { listingId: listing.id });
+        notify(s, giverId, 'posted', 'Surplus posted', `${listing.quantity} ${listing.unit} of ${listing.description}`, listing.id);
+        offerReceiver(s, listing);
+        return { ok: true, id: listing.id };
+      });
+    },
+
+    retryListing(listingId) {
+      run((s) => {
+        const l = byId(s.listings, listingId);
+        if (!l) return;
+        l.excludedOrgs = []; l.collectorAttempts = []; l.flag = null;
+        if (l.orgId && s.offers.some((o) => o.listingId === l.id && o.kind === 'org' && o.status === 'accepted')) offerCollector(s, l);
+        else offerReceiver(s, l);
+      });
+    },
+
+    cancelListing(listingId) {
+      run((s) => {
+        const l = byId(s.listings, listingId);
+        if (!l || ['PICKED_UP', 'DELIVERED', 'VERIFIED', 'PAID'].includes(l.status)) return;
+        l.status = 'CANCELLED';
+        s.offers.filter((o) => o.listingId === l.id && o.status === 'pending').forEach((o) => { o.status = 'expired'; });
+        const t = s.tasks.find((x) => x.listingId === l.id && !x.deliveredAt);
+        if (t) {
+          t.cancelled = true;
+          const g = byId(s.givers, l.giverId); if (g) g.trust = Math.max(0, g.trust - 2);
+          notify(s, t.collectorId, 'cancel', 'Pickup cancelled', 'The giver cancelled this listing.', l.id);
+        }
+        emit(s, 'listing.cancelled', { listingId: l.id });
+      });
+    },
+
+    orgRespond(offerId, accept, reason = '') {
+      run((s) => {
+        const offer = byId(s.offers, offerId);
+        if (!offer || offer.status !== 'pending') return;
+        const l = byId(s.listings, offer.listingId);
+        if (accept) { acceptOrgOffer(s, offer); return; }
+        offer.status = 'declined'; offer.reason = reason;
+        l.excludedOrgs = [...(l.excludedOrgs || []), offer.targetId];
+        emit(s, 'offer.declined', { listingId: l.id, by: offer.targetId, reason });
+        offerReceiver(s, l);
+      });
+    },
+
+    collectorRespond(offerId, accept) {
+      run((s) => {
+        const offer = byId(s.offers, offerId);
+        if (!offer || offer.status !== 'pending') return;
+        const l = byId(s.listings, offer.listingId);
+        const col = byId(s.collectors, offer.targetId);
+        if (!accept) {
+          offer.status = 'declined';
+          l.collectorAttempts = [...(l.collectorAttempts || []), offer.targetId];
+          emit(s, 'offer.declined', { listingId: l.id, by: col.id, kind: 'collector' });
+          offerCollector(s, l);
+          return;
+        }
+        offer.status = 'accepted';
+        l.status = 'ACCEPTED'; l.flag = null;
+        const org = byId(s.orgs, l.orgId);
+        const km = offer.kmToGiver + offer.kmToOrg;
+        const task = {
+          id: nid(s, 'T'), listingId: l.id, collectorId: col.id, orgId: org.id, giverId: l.giverId, quantity: l.quantity,
+          otp1Hash: null, otp2Hash: null, otp1Shown: null, otp2Shown: null, acceptedAt: Date.now(),
+          arrivedPickupAt: null, pickedAt: null, arrivedDropAt: null, deliveredAt: null, pickedQty: null, deliveredQty: null,
+          peopleServed: null, km, kmToGiver: offer.kmToGiver, kmToOrg: offer.kmToOrg, etaMin: etaMinutes(offer.kmToGiver),
+          pickupTripStart: Date.now(),
+        };
+        s.tasks.unshift(task);
+        l.taskId = task.id;
+        emit(s, 'offer.accepted', { listingId: l.id, by: col.id, kind: 'collector' });
+        notify(s, l.giverId, 'accepted', 'Collector on the way', `${col.name} · ETA ${task.etaMin} min`, l.id);
+        notify(s, org.id, 'onway', 'Collector assigned', `${col.name} will deliver ${l.quantity} ${l.unit}.`, l.id);
+      });
+    },
+
+    setCollectorOnline(collectorId, online) {
+      run((s) => { const c = byId(s.collectors, collectorId); if (c) c.online = online; });
+    },
+
+    // collector arrives at the giver: OTP #1 is generated and shown on the giver screen
+    arriveAtPickup(taskId) {
+      run((s) => {
+        const t = byId(s.tasks, taskId); if (!t || t.arrivedPickupAt) return;
+        const otp = makeOtp();
+        t.otp1Shown = otp; t.otp1Hash = hashOtp(otp, t.id); t.arrivedPickupAt = Date.now();
+        t.otp1ExpiresAt = Date.now() + 10 * 60000;
+        notify(s, t.giverId, 'arrived', 'Collector arrived', 'Share the OTP shown on your board.', t.listingId);
+      });
+    },
+
+    // giver may correct the quantity before the collector leaves
+    giverCorrectQuantity(taskId, qty) {
+      run((s) => { const t = byId(s.tasks, taskId); if (t && !t.pickedAt && qty > 0) { t.quantity = Number(qty); const l = byId(s.listings, t.listingId); l.quantity = Number(qty); } });
+    },
+
+    // collector enters OTP #1, with photo and quantity
+    verifyPickup(taskId, otp, photo, qty) {
+      return run((s) => {
+        const t = byId(s.tasks, taskId); if (!t) return { ok: false, error: 'Task not found.' };
+        if (!t.otp1Hash) return { ok: false, error: 'Giver OTP has not been issued yet.' };
+        if (Date.now() > t.otp1ExpiresAt) return { ok: false, error: 'OTP expired. Tap arrived again.' };
+        if (hashOtp(String(otp).trim(), t.id) !== t.otp1Hash) return { ok: false, error: 'Wrong OTP.' };
+        if (!photo) return { ok: false, error: 'A pickup photo is required.' };
+        const q = Number(qty);
+        if (!(q > 0)) return { ok: false, error: 'Enter the quantity picked up.' };
+        const l = byId(s.listings, t.listingId);
+        const mm = quantityMismatch(t.quantity, q);
+        t.pickedAt = Date.now(); t.pickedQty = q; l.status = 'PICKED_UP';
+        s.proofs.push({ id: nid(s, 'P'), taskId: t.id, type: 'pickup', photo, quantity: q, at: Date.now() });
+        emit(s, 'pickup.otp_verified', { listingId: l.id, taskId: t.id });
+        notify(s, t.giverId, 'pickedup', 'Pickup confirmed', `${q} ${l.unit} collected.`, l.id);
+        notify(s, t.orgId, 'onway', 'Collector on the way', `ETA ${etaMinutes(t.kmToOrg)} min`, l.id);
+        if (mm > CONFIG.mismatchThreshold) {
+          l.status = 'DISPUTED';
+          s.disputes.unshift({ id: nid(s, 'D'), taskId: t.id, listingId: l.id, raisedBy: 'system', reason: `Pickup quantity ${q} vs listed ${t.quantity}`, status: 'open', at: Date.now() });
+          emit(s, 'listing.disputed', { listingId: l.id });
+        }
+        return { ok: true, dispute: mm > CONFIG.mismatchThreshold };
+      });
+    },
+
+    // collector arrives at the organisation: OTP #2 appears on the collector's screen
+    arriveAtDrop(taskId) {
+      run((s) => {
+        const t = byId(s.tasks, taskId); if (!t || t.arrivedDropAt || !t.pickedAt) return;
+        const otp = makeOtp();
+        t.otp2Shown = otp; t.otp2Hash = hashOtp(otp, t.id); t.arrivedDropAt = Date.now();
+        t.otp2ExpiresAt = Date.now() + 10 * 60000;
+        notify(s, t.orgId, 'arrived', 'Collector arrived', 'Enter the OTP from the collector to receive.', t.listingId);
+      });
+    },
+
+    // organisation enters OTP #2, confirms quantity, people served
+    verifyDelivery(taskId, otp, { qty, people, photo, note }) {
+      return run((s) => {
+        const t = byId(s.tasks, taskId); if (!t) return { ok: false, error: 'Task not found.' };
+        if (!t.otp2Hash) return { ok: false, error: 'Collector has not arrived yet.' };
+        if (Date.now() > t.otp2ExpiresAt) return { ok: false, error: 'OTP expired.' };
+        if (hashOtp(String(otp).trim(), t.id) !== t.otp2Hash) return { ok: false, error: 'Wrong OTP.' };
+        const q = Number(qty);
+        if (!(q >= 0)) return { ok: false, error: 'Enter received quantity.' };
+        const l = byId(s.listings, t.listingId);
+        t.deliveredAt = Date.now(); t.deliveredQty = q; t.peopleServed = Number(people) || 0;
+        l.status = 'DELIVERED';
+        s.proofs.push({ id: nid(s, 'P'), taskId: t.id, type: 'delivery', photo: photo || null, quantity: q, at: Date.now(), note: note || '' });
+        emit(s, 'delivery.otp_verified', { listingId: l.id, taskId: t.id });
+        const mm = quantityMismatch(t.pickedQty, q);
+        if (mm > CONFIG.mismatchThreshold || /damag|spoil|bad/i.test(note || '')) {
+          l.status = 'DISPUTED';
+          s.disputes.unshift({ id: nid(s, 'D'), taskId: t.id, listingId: l.id, raisedBy: t.orgId, reason: note || `Delivered ${q} vs picked ${t.pickedQty}`, status: 'open', at: Date.now() });
+          const c = byId(s.collectors, t.collectorId); if (c) c.trust = Math.max(0, c.trust - 3);
+          emit(s, 'listing.disputed', { listingId: l.id });
+          notify(s, t.giverId, 'dispute', 'Delivery disputed', 'Quantity or quality did not match.', l.id);
+          return { ok: true, disputed: true };
+        }
+        finalizePayment(s, t, l);
+        return { ok: true };
+      });
+    },
+
+    raiseDispute(taskId, byId_, reason) {
+      run((s) => {
+        const t = byId(s.tasks, taskId); if (!t) return;
+        const l = byId(s.listings, t.listingId);
+        s.disputes.unshift({ id: nid(s, 'D'), taskId, listingId: l.id, raisedBy: byId_, reason, status: 'open', at: Date.now() });
+        l.status = 'DISPUTED';
+        emit(s, 'listing.disputed', { listingId: l.id });
+      });
+    },
+
+    resolveDispute(disputeId, outcome) {
+      run((s) => {
+        const d = byId(s.disputes, disputeId); if (!d) return;
+        d.status = 'resolved'; d.outcome = outcome;
+        const t = byId(s.tasks, d.taskId); const l = byId(s.listings, d.listingId);
+        if (outcome === 'release' && t && l && t.deliveredAt) finalizePayment(s, t, l);
+        else if (l) l.status = 'CANCELLED';
+      });
+    },
+
+    rate(taskId, fromId, toId, score, note) {
+      run((s) => {
+        s.ratings.push({ id: nid(s, 'R'), taskId, fromId, toId, score, note });
+        const col = byId(s.collectors, toId);
+        if (col) {
+          const mine = s.ratings.filter((r) => r.toId === toId);
+          col.rating = Math.round((mine.reduce((a, r) => a + r.score, 0) / mine.length) * 10) / 10;
+        }
+      });
+    },
+
+    saveDemand(d) {
+      run((s) => {
+        if (d.id) { const x = byId(s.demands, d.id); Object.assign(x, d); }
+        else s.demands.push({ ...d, id: nid(s, 'D'), active: true, fulfilledToday: 0 });
+      });
+    },
+    removeDemand(id) { run((s) => { s.demands = s.demands.filter((d) => d.id !== id); }); },
+    toggleDemand(id) { run((s) => { const d = byId(s.demands, id); if (d) d.active = !d.active; }); },
+    setAutoAccept(orgId, on) { run((s) => { s.autoAccept[orgId] = on; }); },
+
+    urgentRequest(orgId, category, quantity) {
+      run((s) => {
+        s.urgentRequests.unshift({ id: nid(s, 'U'), orgId, category, quantity: Number(quantity), at: Date.now() });
+        s.givers.filter((g) => g.verified).forEach((g) => notify(s, g.id, 'urgent', 'Urgent need nearby', `${byId(s.orgs, orgId).name} needs ${quantity} meals tonight.`));
+      });
+    },
+
+    updateOrgCapacity(orgId, patch) { run((s) => Object.assign(byId(s.orgs, orgId), patch)); },
+
+    markRead(userId) { run((s) => s.notifications.forEach((n) => { if (n.userId === userId) n.read = true; })); },
+
+    approve(kind, id) {
+      run((s) => {
+        const list = { giver: s.givers, org: s.orgs, collector: s.collectors }[kind];
+        const x = byId(list, id); if (x) { x.verified = true; if (kind === 'collector' && !x.rating) x.rating = 4.5; }
+      });
+    },
+
+    resetDemo() { const fresh = buildSeed(); stateRef.current = fresh; setState(fresh); say('Demo data reset.'); },
+  }), [run, say]);
+
+  const value = useMemo(() => ({ state, now, toast, actions }), [state, now, toast, actions]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useStore() {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('useStore outside StoreProvider');
+  return v;
+}
+
+// ---------- selectors ----------
+export function statsFor(state, { giverId, orgId, collectorId } = {}) {
+  const tasks = state.tasks.filter((t) => t.deliveredAt && (!giverId || t.giverId === giverId) && (!orgId || t.orgId === orgId) && (!collectorId || t.collectorId === collectorId));
+  const paid = tasks.filter((t) => ['PAID', 'VERIFIED'].includes(state.listings.find((l) => l.id === t.listingId)?.status));
+  const weekAgo = Date.now() - 7 * 86400000;
+  const week = paid.filter((t) => t.deliveredAt >= weekAgo);
+  const meals = paid.reduce((a, t) => a + t.deliveredQty, 0);
+  const pickupTimes = paid.map((t) => (t.pickedAt - (state.listings.find((l) => l.id === t.listingId)?.postedAt || t.acceptedAt)) / 60000);
+  const all = state.listings.filter((l) => !giverId || l.giverId === giverId);
+  const finished = all.filter((l) => ['PAID', 'VERIFIED', 'EXPIRED', 'CANCELLED', 'DISPUTED'].includes(l.status));
+  const ok = finished.filter((l) => ['PAID', 'VERIFIED'].includes(l.status));
+  const payouts = state.payouts.filter((p) => p.status === 'PAID' && (!giverId || p.giverId === giverId) && (!collectorId || p.collectorId === collectorId));
+  return {
+    deliveries: paid.length,
+    meals,
+    mealsWeek: week.reduce((a, t) => a + t.deliveredQty, 0),
+    weightKg: Math.round(meals * CONFIG.kgPerMeal),
+    people: paid.reduce((a, t) => a + (t.peopleServed || 0), 0),
+    peopleWeek: week.reduce((a, t) => a + (t.peopleServed || 0), 0),
+    orgsServed: new Set(paid.map((t) => t.orgId)).size,
+    collectorsPaid: new Set(paid.map((t) => t.collectorId)).size,
+    avgPickupMin: pickupTimes.length ? Math.round(pickupTimes.reduce((a, b) => a + b, 0) / pickupTimes.length) : 0,
+    successRate: finished.length ? Math.round((ok.length / finished.length) * 100) : 100,
+    rewards: payouts.reduce((a, p) => a + p.giverReward, 0),
+    earnings: payouts.reduce((a, p) => a + p.collectorPay, 0),
+    sponsorCost: payouts.reduce((a, p) => a + p.sponsorCost, 0),
+    costPerMeal: meals ? Math.round((payouts.reduce((a, p) => a + p.sponsorCost, 0) / meals) * 100) / 100 : 0,
+  };
+}
+
+export { haversineKm };
