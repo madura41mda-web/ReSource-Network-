@@ -14,7 +14,7 @@ const FLOW = [
 ];
 
 const ROLES = [
-  { to: '/giver', t: 'Giver', d: 'Restaurants, caterers, textile units. Post surplus, watch the live board, read the OTP aloud.', c: 'text-pop' },
+  { to: '/giver', t: 'Giver', d: 'Restaurants and caterers. Post surplus, watch the live board, read the OTP aloud.', c: 'text-pop' },
   { to: '/org', t: 'Organisation', d: 'Shelters and orphanages. Set standing demand, accept offers, receive with OTP #2.', c: 'text-sky' },
   { to: '/collector', t: 'Collector', d: 'Mobile view. Go online, accept an offer, pick up, deliver, get paid per verified run.', c: 'text-coral' },
 ];

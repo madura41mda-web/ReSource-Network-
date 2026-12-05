@@ -15,8 +15,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const CFG = {
   giver: {
-    title: 'Giver', blurb: 'Restaurants, caterers and textile units that have surplus to give.', dest: '/giver',
-    types: ['Restaurant', 'Caterer', 'Textile unit', 'Other'], other: { to: '/login/org', text: 'Are you an organisation? Log in here' },
+    title: 'Giver', blurb: 'Restaurants and caterers that have surplus to give.', dest: '/giver',
+    types: ['Restaurant', 'Caterer', 'Other'], other: { to: '/login/org', text: 'Are you an organisation? Log in here' },
     required: { name: 'Business name', phone: 'Contact phone', address: 'Address' },
   },
   org: {
