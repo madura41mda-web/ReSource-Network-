@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { CATEGORIES } from '../../store/engine';
 import { Card, Field, Magnetic, PhotoInput, SectionTitle, cx } from '../../ui';
-import { Chip, toLocalInput, useLocal } from './helpers';
+import { Chip, useLocal } from './helpers';
 
 const QUICK = {
   cooked: ['Veg biryani', 'Dinner buffet leftovers', 'Lunch thali', 'Dal and rice', 'Chapati and sabzi'],
@@ -17,9 +17,6 @@ const blank = (giver) => ({
   quantity: '',
   diet: 'veg',
   allergens: [],
-  cookedAt: toLocalInput(Date.now() - 20 * 60000),
-  safeUntil: toLocalInput(Date.now() + 3 * 3600000 - 20 * 60000),
-  safeTouched: false,
   address: giver.address,
   notes: '',
   photo: null,
@@ -38,16 +35,9 @@ export default function PostForm({ giver, actions, prefill, clearPrefill, onPost
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
 
-  // Auto-suggest safe-until as cooked time + 3h until the giver edits it by hand.
-  const setCooked = (v) => {
-    const patch = { cookedAt: v };
-    if (!form.safeTouched && v) patch.safeUntil = toLocalInput(+new Date(v) + 3 * 3600000);
-    set(patch);
-  };
-
   const unit = cat?.unit || 'units';
   const filled = useMemo(() => {
-    const checks = [form.description, form.quantity, form.safeUntil, form.checklist.sealed && form.checklist.labelled && form.checklist.covered];
+    const checks = [form.description, form.quantity, form.checklist.sealed && form.checklist.labelled && form.checklist.covered];
     return Math.round((checks.filter(Boolean).length / checks.length) * 100);
   }, [form]);
 
@@ -55,8 +45,8 @@ export default function PostForm({ giver, actions, prefill, clearPrefill, onPost
     e.preventDefault();
     const res = actions.postListing(giver.id, {
       ...form,
-      safeUntil: +new Date(form.safeUntil),
-      cookedAt: cat?.food ? form.cookedAt : null,
+      safeUntil: Date.now() + 3 * 3600000,
+      cookedAt: cat?.food ? Date.now() : null,
       unit,
     });
     if (!res.ok) {
@@ -84,7 +74,7 @@ export default function PostForm({ giver, actions, prefill, clearPrefill, onPost
 
   const applyTemplate = (t) => {
     const { name, ...rest } = t; // eslint-disable-line no-unused-vars
-    set({ ...rest, cookedAt: toLocalInput(Date.now() - 20 * 60000), safeUntil: toLocalInput(Date.now() + 160 * 60000), safeTouched: false });
+    set({ ...rest });
   };
 
   const toggleAllergen = (a) => set({ allergens: form.allergens.includes(a) ? form.allergens.filter((x) => x !== a) : [...form.allergens, a] });
@@ -141,16 +131,6 @@ export default function PostForm({ giver, actions, prefill, clearPrefill, onPost
           {cat?.food && (
             <>
               <div className="grid sm:grid-cols-2 gap-4">
-                <Field label="Cooked at (today)" error={errors.cookedAt}>
-                  <input className="input" type="datetime-local" value={form.cookedAt} onChange={(e) => setCooked(e.target.value)} />
-                </Field>
-                <Field label="Safe until" error={errors.safeUntil}>
-                  <input className="input" type="datetime-local" value={form.safeUntil} onChange={(e) => set({ safeUntil: e.target.value, safeTouched: true })} />
-                  {!form.safeTouched && <span className="text-[11px] text-pop/80 mt-1 block">Suggested: cooked time + 3 hours</span>}
-                </Field>
-              </div>
-
-              <div className="grid sm:grid-cols-2 gap-4">
                 <div>
                   <div className="label">Diet (required)</div>
                   <div className="flex gap-2">
@@ -180,12 +160,6 @@ export default function PostForm({ giver, actions, prefill, clearPrefill, onPost
                 {errors.checklist && <div className="text-coral text-xs mt-1">{errors.checklist}</div>}
               </div>
             </>
-          )}
-
-          {!cat?.food && (
-            <Field label="Safe until" error={errors.safeUntil}>
-              <input className="input" type="datetime-local" value={form.safeUntil} onChange={(e) => set({ safeUntil: e.target.value, safeTouched: true })} />
-            </Field>
           )}
 
           <div className="grid sm:grid-cols-2 gap-4">

@@ -103,6 +103,14 @@ export function Overview({ d, go }) {
   const resp = d.responseSec;
   return (
     <div className="space-y-8">
+      {d.offers.length > 0 && (
+        <div>
+          <SectionTitle>Incoming offers</SectionTitle>
+          <div className="grid lg:grid-cols-2 gap-4">
+            <AnimatePresence mode="popLayout">{d.offers.map((o) => <OfferCard key={o.id} offer={o} d={d} />)}</AnimatePresence>
+          </div>
+        </div>
+      )}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Stat label="Items received this week" value={s.mealsWeek} hint={`${s.meals} all time`} />
         <Stat label="People served (aggregate)" value={s.peopleWeek} accent="sky" hint="this week" />

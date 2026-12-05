@@ -4,20 +4,14 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useAuth } from '../../auth/AuthContext';
 import { useStore } from '../../store/store';
 
-const LINKS = [
-  { to: '/giver', label: 'Giver' },
-  { to: '/org', label: 'Organisation' },
-  { to: '/collector', label: 'Collector' },
-  { to: '/admin', label: 'Admin' },
-  { to: '/sponsor', label: 'Sponsor' },
-  { to: '/demo', label: 'Live demo' },
-];
+const PUBLIC_LINKS = [{ to: '/demo', label: 'Live demo' }];
 
 export default function Navbar() {
   const { state } = useStore();
   const { session, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
+  const LINKS = session ? [] : PUBLIC_LINKS;
   const live = useMemo(
     () => state.listings.filter((l) => ['POSTED', 'MATCHED', 'ACCEPTED', 'ESCALATED', 'PICKED_UP', 'DELIVERED'].includes(l.status)).length,
     [state.listings]

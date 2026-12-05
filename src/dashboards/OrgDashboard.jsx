@@ -9,11 +9,12 @@ import Onboarding from './org/Onboarding';
 import Demand from './org/Demand';
 import Receive from './org/Receive';
 import { Offers, Overview } from './org/OverviewOffers';
+import CollectorView from './CollectorView';
 import { Capacity, Feedback, History, Reach } from './org/Tabs';
 
 const TABS = [
   ['overview', 'Overview'], ['demand', 'Demand'], ['offers', 'Offers'], ['receive', 'Receive'],
-  ['capacity', 'Capacity'], ['reach', 'Reach'], ['history', 'History'], ['feedback', 'Feedback'],
+  ['capacity', 'Capacity'], ['reach', 'Reach'], ['history', 'History'], ['feedback', 'Feedback'], ['collectors', 'Collectors'],
 ];
 
 function Bell_({ userId }) {
@@ -113,6 +114,7 @@ export default function OrgDashboard({ actorId = 'o1' }) {
               {tab === 'reach' && <Reach d={d} />}
               {tab === 'history' && <History d={d} />}
               {tab === 'feedback' && <Feedback d={d} />}
+              {tab === 'collectors' && <CollectorView />}
             </motion.div>
           </AnimatePresence>
         </>

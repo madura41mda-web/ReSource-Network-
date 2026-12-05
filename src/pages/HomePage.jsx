@@ -249,7 +249,6 @@ function CTA() {
         <h2 className="hero-title !text-[clamp(2.6rem,8vw,7rem)]">Watch one dinner <span className="text-pop">travel.</span></h2>
         <div className="mt-10 flex justify-center gap-3 flex-wrap">
           <Link to="/demo"><Magnetic className="text-base px-8 py-4">Open the control room →</Magnetic></Link>
-          <Link to="/sponsor"><Magnetic variant="ghost" className="text-base px-8 py-4">See sponsor view</Magnetic></Link>
         </div>
       </Reveal>
     </section>

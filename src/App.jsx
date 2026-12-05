@@ -54,12 +54,18 @@ const Giver = dashboard('GiverDashboard', 'Giver dashboard');
 const Org = dashboard('OrgDashboard', 'Organisation dashboard');
 const Collector = dashboard('CollectorView', 'Collector view');
 const Admin = dashboard('AdminView', 'Admin');
-const Sponsor = dashboard('SponsorView', 'Sponsor impact');
 
 function RequireAuth({ role, children }) {
   const { session } = useAuth();
   if (isEmbed() || (session && session.role === role)) return children;
+  if (session) return <Navigate to={session.role === 'giver' ? '/giver' : '/org'} replace />;
   return <Navigate to={`/login/${role}`} replace />;
+}
+
+function CollectorRoute() {
+  const { session } = useAuth();
+  if (!isEmbed() && session) return <Navigate to={session.role === 'org' ? '/org' : '/giver'} replace />;
+  return <Collector />;
 }
 
 function AnimatedRoutes() {
@@ -74,9 +80,9 @@ function AnimatedRoutes() {
           <Route path="/login/org" element={<OrgLogin />} />
           <Route path="/giver" element={<RequireAuth role="giver"><Giver /></RequireAuth>} />
           <Route path="/org" element={<RequireAuth role="org"><Org /></RequireAuth>} />
-          <Route path="/collector" element={<Collector />} />
+          <Route path="/collector" element={<CollectorRoute />} />
           <Route path="/admin" element={<Admin />} />
-          <Route path="/sponsor" element={<Sponsor />} />
+          <Route path="/sponsor" element={<Navigate to="/" replace />} />
           <Route path="/demo" element={<DemoPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
@@ -88,13 +94,13 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <BrowserRouter>
-        <StoreProvider>
-          <AuthProvider>
+        <AuthProvider>
+          <StoreProvider>
             <MainLayout>
               <AnimatedRoutes />
             </MainLayout>
-          </AuthProvider>
-        </StoreProvider>
+          </StoreProvider>
+        </AuthProvider>
       </BrowserRouter>
     </MotionConfig>
   );

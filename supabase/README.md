@@ -33,16 +33,19 @@ update profiles set role = 'admin' where id = (select id from auth.users where e
 ```
 
 ## What is included
+- When `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are present, the app uses Supabase Auth and the live tables automatically. `@demo.in` accounts continue to use the local demo workspace.
 - Tables for every store entity, with row level security on all of them.
 - Users cannot change their own `verified`, `trust` or role. Admins approve accounts.
 - `compute_commission`, `haversine_km`, `quantity_mismatch` match `src/store/engine.js`.
 - Daily payout caps (1500 collector, 3000 giver) hold excess payouts as `HELD_CAP`.
 - Proofs are append-only. A pickup quantity more than 15% off opens a dispute.
 - Realtime is enabled on listings, offers, tasks, proofs, payouts, notifications.
+- Offer flow: posting inserts a listing (`POSTED`) and an `offers` row (`kind='org'`, `org_id`, `status='pending'`, `expires_at`). The listing becomes `MATCHED` only when that offer is set to `accepted` (trigger `offers_on_org_response`). Declined or expired offers leave it `POSTED` for the next org. Subscribe to `offers` filtered by `org_id` for the org's live Incoming offers.
+- The `live_network_handoff_and_settlement` migration adds the org offer visibility policy, collector offer handoff, task creation on collector acceptance, listing progress triggers, and payout settlement after delivery proof.
 - Private storage buckets `listing-photos` and `proof-photos` (upload to `<user id>/<file>`).
 
 ## Known gaps
-- Not tested against a live Postgres here. If the editor reports an error, send it to me.
-- Matching, OTP checks and payouts still run in the browser. Move them to Edge Functions
-  before real money is involved (`otp_hash` is ready for that).
+- The browser currently performs candidate ranking and writes the selected offer. Move matching and OTP verification to Edge Functions before production or real money is involved.
+- The prototype stores the short-lived handoff code beside its hash so all participants can see the code in the UI. Replace `otp1_code` / `otp2_code` with a server-mediated verification flow before production.
+- Photo inputs still need a storage upload adapter; the database already has the private buckets and RLS policies ready.
 - Turn on email confirmation in Auth settings for production.

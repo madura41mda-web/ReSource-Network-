@@ -1,13 +1,15 @@
-import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { resolveCloudIdentity } from '../lib/cloudBackend';
+import { isCloudSession, supabase, supabaseConfigured } from '../lib/supabase';
 
-// DEMO-GRADE AUTH. Accounts and password hashes live in the browser's localStorage.
-// Replace the `adapter` below with Supabase auth (supabase.auth.signUp / signInWithPassword / signOut)
-// once the backend exists. Nothing outside `adapter` touches storage or hashing.
+// Local accounts remain available for the demo route and for offline development.
 const ACCOUNTS_KEY = 'resource_accounts_v1';
 const SESSION_KEY = 'resource_session_v1';
 
 const readJson = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const writeJson = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+const readSession = () => { try { return JSON.parse(sessionStorage.getItem(SESSION_KEY)); } catch { return null; } };
+const writeSession = (v) => sessionStorage.setItem(SESSION_KEY, JSON.stringify(v));
 
 async function sha256(text) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -15,7 +17,6 @@ async function sha256(text) {
 }
 const randomSalt = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
-// Demo accounts for the seeded entities. Password for all: demo1234
 const DEMO = [
   { role: 'giver', id: 'g1', email: 'spice@demo.in' },
   { role: 'giver', id: 'g2', email: 'royal@demo.in' },
@@ -40,8 +41,7 @@ async function ensureDemo() {
   return accounts;
 }
 
-const adapter = {
-  // `data.id` is the store entity id created by registerGiver/registerOrg.
+const localAdapter = {
   async signUp(role, { email, password, id }) {
     const accounts = await ensureDemo();
     const e = email.trim().toLowerCase();
@@ -49,8 +49,8 @@ const adapter = {
     const salt = randomSalt();
     accounts.push({ role, id, email: e, salt, hash: await sha256(salt + password) });
     writeJson(ACCOUNTS_KEY, accounts);
-    const session = { role, id };
-    writeJson(SESSION_KEY, session);
+    const session = { role, id, provider: 'demo' };
+    writeSession(session);
     return session;
   },
   async signIn(role, { email, password }) {
@@ -59,26 +59,99 @@ const adapter = {
     const acc = accounts.find((a) => a.role === role && a.email === e);
     if (!acc) throw new Error('No account found with this email.');
     if ((await sha256(acc.salt + password)) !== acc.hash) throw new Error('Wrong password.');
-    const session = { role, id: acc.id };
-    writeJson(SESSION_KEY, session);
+    const session = { role, id: acc.id, provider: 'demo' };
+    writeSession(session);
     return session;
   },
-  async signOut() { localStorage.removeItem(SESSION_KEY); },
+  async signOut() { sessionStorage.removeItem(SESSION_KEY); },
   async hasEmail(role, email) {
     const accounts = await ensureDemo();
     return !!accounts.find((a) => a.role === role && a.email === email.trim().toLowerCase());
   },
 };
 
+async function cloudSession(authSession, hintedRole) {
+  const identity = await resolveCloudIdentity(authSession.user.id, hintedRole || authSession.user.user_metadata?.role);
+  return { ...identity, provider: 'supabase', email: authSession.user.email };
+}
+
 const Ctx = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [session, setSession] = useState(() => readJson(SESSION_KEY, null));
-  const signIn = useCallback(async (role, creds) => { const s = await adapter.signIn(role, creds); setSession(s); return s; }, []);
-  const signUp = useCallback(async (role, data) => { const s = await adapter.signUp(role, data); setSession(s); return s; }, []);
-  const signOut = useCallback(async () => { await adapter.signOut(); setSession(null); }, []);
-  const emailTaken = useCallback((role, email) => adapter.hasEmail(role, email), []);
-  const value = useMemo(() => ({ session, signIn, signUp, signOut, emailTaken }), [session, signIn, signUp, signOut, emailTaken]);
+  const [session, setSession] = useState(readSession);
+
+  useEffect(() => {
+    if (!supabaseConfigured || !supabase) return undefined;
+    let alive = true;
+    const initialLocalSession = session;
+    const hydrate = async (authSession) => {
+      if (!authSession) {
+        // A local demo session is intentionally independent of Supabase Auth.
+        if (alive && initialLocalSession?.provider !== 'demo') setSession(null);
+        return;
+      }
+      try {
+        const next = await cloudSession(authSession);
+        if (alive) setSession(next);
+      } catch (error) {
+        console.error('Could not load Supabase profile', error);
+        if (alive) setSession(null);
+      }
+    };
+    supabase.auth.getSession().then(({ data }) => hydrate(data.session));
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, authSession) => {
+      // Supabase holds an internal auth lock while notifying listeners. Defer
+      // the profile query so it cannot deadlock that notification.
+      window.setTimeout(() => hydrate(authSession), 0);
+    });
+    return () => { alive = false; listener.subscription.unsubscribe(); };
+  }, []);
+
+  const signIn = useCallback(async (role, creds) => {
+    const email = creds.email.trim().toLowerCase();
+    if (supabaseConfigured && supabase && !email.endsWith('@demo.in')) {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password: creds.password });
+      if (error) throw new Error(error.message);
+      const next = await cloudSession(data.session, role);
+      if (next.role !== role) { await supabase.auth.signOut(); throw new Error(`This account is registered as a ${next.role}.`); }
+      setSession(next);
+      return next;
+    }
+    const next = await localAdapter.signIn(role, creds);
+    setSession(next);
+    return next;
+  }, []);
+
+  const signUp = useCallback(async (role, data) => {
+    if (supabaseConfigured && supabase) {
+      const { data: result, error } = await supabase.auth.signUp({
+        email: data.email.trim().toLowerCase(),
+        password: data.password,
+        options: { data: { ...data, role } },
+      });
+      if (error) throw new Error(error.message);
+      if (!result.session) return { pendingConfirmation: true, provider: 'supabase', role };
+      const next = await cloudSession(result.session, role);
+      setSession(next);
+      return next;
+    }
+    const next = await localAdapter.signUp(role, data);
+    setSession(next);
+    return next;
+  }, []);
+
+  const signOut = useCallback(async () => {
+    if (isCloudSession(session)) await supabase.auth.signOut();
+    else await localAdapter.signOut();
+    setSession(null);
+  }, [session]);
+
+  const emailTaken = useCallback((role, email) => {
+    if (supabaseConfigured && !email.trim().toLowerCase().endsWith('@demo.in')) return Promise.resolve(false);
+    return localAdapter.hasEmail(role, email);
+  }, []);
+
+  const value = useMemo(() => ({ session, signIn, signUp, signOut, emailTaken, cloudEnabled: supabaseConfigured }), [session, signIn, signUp, signOut, emailTaken]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
@@ -90,7 +163,6 @@ export function useAuth() {
 
 export const isEmbed = () => new URLSearchParams(window.location.search).get('embed') === '1';
 
-// Entity id of the signed-in user for this role, or null (always null inside /demo iframes).
 export function useSessionActor(role) {
   const { session } = useAuth();
   if (isEmbed()) return null;

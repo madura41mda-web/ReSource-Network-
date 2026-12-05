@@ -1,4 +1,22 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from '../auth/AuthContext';
+import {
+  addCloudDemand,
+  addCloudProof,
+  addCloudUrgentRequest,
+  createCloudListing,
+  fetchCloudState,
+  markCloudNotificationsRead,
+  removeCloudDemand,
+  respondToCloudOffer,
+  setCloudCollectorOnline,
+  subscribeToCloud,
+  updateCloudOrg,
+  updateCloudTask,
+  verifyCloudDelivery,
+  verifyCloudPickup,
+} from '../lib/cloudBackend';
+import { isCloudSession } from '../lib/supabase';
 import { buildSeed } from './seed';
 import {
   CONFIG, CATEGORIES, computeCommission, etaMinutes, haversineKm, hashOtp, makeOtp,
@@ -70,17 +88,16 @@ function offerReceiver(s, listing) {
   }
   const top = ranked[0];
   listing.flag = null;
-  listing.status = 'MATCHED';
+  listing.status = 'POSTED'; // stays POSTED until the organisation accepts
   listing.orgId = top.org.id;
   const offer = {
     id: nid(s, 'OF'), listingId: listing.id, kind: 'org', targetId: top.org.id, status: 'pending',
     createdAt: Date.now(), expiresAt: Date.now() + CONFIG.offerSeconds * 1000, km: top.km, demandScore: top.demandScore,
   };
   s.offers.unshift(offer);
-  emit(s, 'listing.matched', { listingId: listing.id, orgId: top.org.id });
   emit(s, 'offer.sent', { listingId: listing.id, to: top.org.id, kind: 'org' });
   notify(s, top.org.id, 'offer', 'New surplus offer', `${listing.quantity} ${listing.unit} of ${listing.description}`, listing.id);
-  notify(s, listing.giverId, 'matched', 'Matched with a receiver', `${top.org.name} (${top.km} km) has been offered your surplus.`, listing.id);
+  notify(s, listing.giverId, 'offered', 'Offer sent', `Waiting for ${top.org.name} (${top.km} km) to accept your surplus.`, listing.id);
   // auto-accept rule
   if (s.autoAccept[top.org.id] && top.demandScore > 0) {
     offer.autoAccepted = true;
@@ -117,8 +134,11 @@ function offerCollector(s, listing) {
 function acceptOrgOffer(s, offer) {
   const listing = byId(s.listings, offer.listingId);
   offer.status = 'accepted';
+  listing.status = 'MATCHED';
+  const orgName = byId(s.orgs, offer.targetId)?.name || 'The receiver';
+  emit(s, 'listing.matched', { listingId: listing.id, orgId: offer.targetId });
   emit(s, 'offer.accepted', { listingId: listing.id, by: offer.targetId, kind: 'org' });
-  notify(s, listing.giverId, 'accepted', 'Receiver accepted', 'Finding a collector now.', listing.id);
+  notify(s, listing.giverId, 'matched', 'Receiver accepted', `${orgName} accepted. Finding a collector now.`, listing.id);
   offerCollector(s, listing);
 }
 
@@ -133,6 +153,7 @@ function expireOffers(s, now) {
     emit(s, 'offer.expired', { listingId: listing.id, to: offer.targetId, kind: offer.kind });
     if (offer.kind === 'org') {
       listing.excludedOrgs = [...(listing.excludedOrgs || []), offer.targetId];
+      notify(s, listing.giverId, 'declined', 'Receiver did not respond', 'The offer timed out. Trying the next receiver.', listing.id);
       offerReceiver(s, listing);
     } else {
       listing.collectorAttempts = [...(listing.collectorAttempts || []), offer.targetId];
@@ -198,13 +219,17 @@ function finalizePayment(s, task, listing) {
 
 // ---------- provider ----------
 export function StoreProvider({ children }) {
+  const { session } = useAuth();
+  const cloudMode = isCloudSession(session);
   const [state, setState] = useState(load);
   const [now, setNow] = useState(Date.now());
   const [toast, setToast] = useState(null);
+  const [cloudStatus, setCloudStatus] = useState('local');
   const chan = useRef(null);
-  const skipBroadcast = useRef(false);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const wasCloud = useRef(false);
+  const cloudRefresh = useRef(null);
 
   const lastRev = useRef(state.rev || 0);
   const saveTimer = useRef(null);
@@ -222,23 +247,35 @@ export function StoreProvider({ children }) {
       setState(d.state);
     };
     chan.current?.addEventListener('message', onMsg);
-    return () => { chan.current?.close(); };
+    const onStorage = (e) => {
+      if (e.key !== KEY || !e.newValue) return;
+      try {
+        const st = JSON.parse(e.newValue);
+        if (st.version !== 1 || (st.rev || 0) <= (stateRef.current.rev || 0)) return;
+        fromRemote.current = true;
+        stateRef.current = st;
+        setState(st);
+      } catch { /* ignore */ }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => { chan.current?.close(); window.removeEventListener('storage', onStorage); };
   }, []);
 
   // debounced persist + broadcast; flushed when the page is hidden or closed
   const flush = useCallback(() => {
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
+    if (cloudMode) return;
     const cur = stateRef.current;
     try { localStorage.setItem(KEY, JSON.stringify(cur)); } catch { /* quota */ }
     if (fromRemote.current) fromRemote.current = false;
     else if ((cur.rev || 0) !== lastRev.current) chan.current?.postMessage({ type: 'state', state: cur });
     lastRev.current = cur.rev || 0;
-  }, []);
+  }, [cloudMode]);
 
   useEffect(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(flush, 250);
-  }, [state, flush]);
+  }, [state, flush, cloudMode]);
 
   useEffect(() => {
     const onHide = () => flush();
@@ -276,6 +313,44 @@ export function StoreProvider({ children }) {
     setTimeout(() => setToast((p) => (p && p.id === id ? null : p)), 3400);
   }, []);
 
+  const refreshCloud = useCallback(async () => {
+    if (!cloudMode || !session?.authUserId || cloudRefresh.current) return;
+    cloudRefresh.current = true;
+    try {
+      const next = await fetchCloudState(session);
+      stateRef.current = next;
+      setState(next);
+      setCloudStatus('connected');
+    } finally {
+      cloudRefresh.current = false;
+    }
+  }, [cloudMode, session]);
+
+  useEffect(() => {
+    if (!cloudMode) {
+      setCloudStatus('local');
+      if (wasCloud.current) {
+        const fresh = load();
+        stateRef.current = fresh;
+        setState(fresh);
+      }
+      wasCloud.current = false;
+      return undefined;
+    }
+    let alive = true;
+    wasCloud.current = true;
+    setCloudStatus('connecting');
+    refreshCloud().catch((error) => {
+      console.error('Could not connect to Supabase', error);
+      if (alive) {
+        setCloudStatus('error');
+        say(`Cloud sync unavailable: ${error.message}`, 'warn');
+      }
+    });
+    const stop = subscribeToCloud(() => refreshCloud().catch((error) => console.error('Realtime refresh failed', error)));
+    return () => { alive = false; stop?.(); };
+  }, [cloudMode, refreshCloud, say]);
+
   // run a mutation on a deep clone; returns whatever fn returns
   const mutate = useCallback((fn) => {
     let result;
@@ -299,12 +374,36 @@ export function StoreProvider({ children }) {
     return result;
   }, []);
 
+  const cloudRun = useCallback((work) => {
+    Promise.resolve()
+      .then(work)
+      .then(() => refreshCloud())
+      .catch((error) => {
+        console.error('Cloud mutation failed', error);
+        say(error.message || 'Cloud update failed.', 'warn');
+      });
+  }, [refreshCloud, say]);
+
+  const mapCloudOrgPatch = (patch) => ({
+    ...(patch.dailyIntake == null ? {} : { daily_intake: Number(patch.dailyIntake) }),
+    ...(patch.peopleCapacity == null ? {} : { people_capacity: Number(patch.peopleCapacity) }),
+    ...(patch.storage == null ? {} : { storage: patch.storage }),
+    ...(patch.categories == null ? {} : { categories: patch.categories }),
+    ...(patch.vegOnly == null ? {} : { veg_only: !!patch.vegOnly }),
+    ...(patch.avoidAllergens == null ? {} : { avoid_allergens: patch.avoidAllergens }),
+    ...(patch.autoAccept == null ? {} : { auto_accept: !!patch.autoAccept }),
+  });
+
   const actions = useMemo(() => ({
     say,
 
     postListing(giverId, form) {
       const errors = validateListing(form);
       if (Object.keys(errors).length) return { ok: false, errors };
+      if (cloudMode) {
+        cloudRun(() => createCloudListing(giverId, form));
+        return { ok: true, id: 'cloud-pending' };
+      }
       return run((s) => {
         const giver = byId(s.givers, giverId);
         const cat = CATEGORIES[form.category];
@@ -352,6 +451,10 @@ export function StoreProvider({ children }) {
     },
 
     orgRespond(offerId, accept, reason = '') {
+      if (cloudMode) {
+        cloudRun(() => respondToCloudOffer(offerId, accept, reason));
+        return;
+      }
       run((s) => {
         const offer = byId(s.offers, offerId);
         if (!offer || offer.status !== 'pending') return;
@@ -360,11 +463,16 @@ export function StoreProvider({ children }) {
         offer.status = 'declined'; offer.reason = reason;
         l.excludedOrgs = [...(l.excludedOrgs || []), offer.targetId];
         emit(s, 'offer.declined', { listingId: l.id, by: offer.targetId, reason });
+        notify(s, l.giverId, 'declined', 'Receiver declined', `${byId(s.orgs, offer.targetId)?.name || 'A receiver'} declined${reason ? ` (${reason})` : ''}. Trying the next one.`, l.id);
         offerReceiver(s, l);
       });
     },
 
     collectorRespond(offerId, accept) {
+      if (cloudMode) {
+        cloudRun(() => respondToCloudOffer(offerId, accept));
+        return;
+      }
       run((s) => {
         const offer = byId(s.offers, offerId);
         if (!offer || offer.status !== 'pending') return;
@@ -397,11 +505,23 @@ export function StoreProvider({ children }) {
     },
 
     setCollectorOnline(collectorId, online) {
+      if (cloudMode) {
+        cloudRun(() => setCloudCollectorOnline(collectorId, online));
+        return;
+      }
       run((s) => { const c = byId(s.collectors, collectorId); if (c) c.online = online; });
     },
 
     // collector arrives at the giver: OTP #1 is generated and shown on the giver screen
     arriveAtPickup(taskId) {
+      if (cloudMode) {
+        const otp = makeOtp();
+        cloudRun(() => updateCloudTask(taskId, {
+          otp1_hash: hashOtp(otp, taskId), otp1_code: otp,
+          otp1_expires_at: new Date(Date.now() + 10 * 60000).toISOString(), arrived_pickup_at: new Date().toISOString(),
+        }));
+        return;
+      }
       run((s) => {
         const t = byId(s.tasks, taskId); if (!t || t.arrivedPickupAt) return;
         const otp = makeOtp();
@@ -413,11 +533,19 @@ export function StoreProvider({ children }) {
 
     // giver may correct the quantity before the collector leaves
     giverCorrectQuantity(taskId, qty) {
+      if (cloudMode) {
+        cloudRun(() => updateCloudTask(taskId, { quantity: Number(qty) }));
+        return;
+      }
       run((s) => { const t = byId(s.tasks, taskId); if (t && !t.pickedAt && qty > 0) { t.quantity = Number(qty); const l = byId(s.listings, t.listingId); l.quantity = Number(qty); } });
     },
 
     // collector enters OTP #1, with photo and quantity
     verifyPickup(taskId, otp, photo, qty) {
+      if (cloudMode) {
+        cloudRun(() => verifyCloudPickup(taskId, otp, photo, qty));
+        return { ok: true };
+      }
       return run((s) => {
         const t = byId(s.tasks, taskId); if (!t) return { ok: false, error: 'Task not found.' };
         if (!t.otp1Hash) return { ok: false, error: 'Giver OTP has not been issued yet.' };
@@ -444,6 +572,14 @@ export function StoreProvider({ children }) {
 
     // collector arrives at the organisation: OTP #2 appears on the collector's screen
     arriveAtDrop(taskId) {
+      if (cloudMode) {
+        const otp = makeOtp();
+        cloudRun(() => updateCloudTask(taskId, {
+          otp2_hash: hashOtp(otp, taskId), otp2_code: otp,
+          otp2_expires_at: new Date(Date.now() + 10 * 60000).toISOString(), arrived_drop_at: new Date().toISOString(),
+        }));
+        return;
+      }
       run((s) => {
         const t = byId(s.tasks, taskId); if (!t || t.arrivedDropAt || !t.pickedAt) return;
         const otp = makeOtp();
@@ -455,6 +591,10 @@ export function StoreProvider({ children }) {
 
     // organisation enters OTP #2, confirms quantity, people served
     verifyDelivery(taskId, otp, { qty, people, photo, note }) {
+      if (cloudMode) {
+        cloudRun(() => verifyCloudDelivery(taskId, otp, { qty, people, photo, note }));
+        return { ok: true };
+      }
       return run((s) => {
         const t = byId(s.tasks, taskId); if (!t) return { ok: false, error: 'Task not found.' };
         if (!t.otp2Hash) return { ok: false, error: 'Collector has not arrived yet.' };
@@ -513,25 +653,49 @@ export function StoreProvider({ children }) {
     },
 
     saveDemand(d) {
+      if (cloudMode) {
+        cloudRun(() => addCloudDemand(d.orgId, d));
+        return;
+      }
       run((s) => {
         if (d.id) { const x = byId(s.demands, d.id); Object.assign(x, d); }
         else s.demands.push({ ...d, id: nid(s, 'D'), active: true, fulfilledToday: 0 });
       });
     },
-    removeDemand(id) { run((s) => { s.demands = s.demands.filter((d) => d.id !== id); }); },
-    toggleDemand(id) { run((s) => { const d = byId(s.demands, id); if (d) d.active = !d.active; }); },
-    setAutoAccept(orgId, on) { run((s) => { s.autoAccept[orgId] = on; }); },
+    removeDemand(id) {
+      if (cloudMode) { cloudRun(() => removeCloudDemand(id)); return; }
+      run((s) => { s.demands = s.demands.filter((d) => d.id !== id); });
+    },
+    toggleDemand(id) {
+      if (cloudMode) {
+        const d = stateRef.current.demands.find((item) => item.id === id);
+        if (d) cloudRun(() => addCloudDemand(d.orgId, { ...d, active: !d.active }));
+        return;
+      }
+      run((s) => { const d = byId(s.demands, id); if (d) d.active = !d.active; });
+    },
+    setAutoAccept(orgId, on) {
+      if (cloudMode) { cloudRun(() => updateCloudOrg(orgId, { auto_accept: on })); return; }
+      run((s) => { s.autoAccept[orgId] = on; });
+    },
 
     urgentRequest(orgId, category, quantity) {
+      if (cloudMode) { cloudRun(() => addCloudUrgentRequest(orgId, category, quantity)); return; }
       run((s) => {
         s.urgentRequests.unshift({ id: nid(s, 'U'), orgId, category, quantity: Number(quantity), at: Date.now() });
         s.givers.filter((g) => g.verified).forEach((g) => notify(s, g.id, 'urgent', 'Urgent need nearby', `${byId(s.orgs, orgId).name} needs ${quantity} meals tonight.`));
       });
     },
 
-    updateOrgCapacity(orgId, patch) { run((s) => Object.assign(byId(s.orgs, orgId), patch)); },
+    updateOrgCapacity(orgId, patch) {
+      if (cloudMode) { cloudRun(() => updateCloudOrg(orgId, mapCloudOrgPatch(patch))); return; }
+      run((s) => Object.assign(byId(s.orgs, orgId), patch));
+    },
 
-    markRead(userId) { run((s) => s.notifications.forEach((n) => { if (n.userId === userId) n.read = true; })); },
+    markRead(userId) {
+      if (cloudMode) { cloudRun(() => markCloudNotificationsRead(session.authUserId)); return; }
+      run((s) => s.notifications.forEach((n) => { if (n.userId === userId) n.read = true; }));
+    },
 
     approve(kind, id) {
       run((s) => {
@@ -543,15 +707,20 @@ export function StoreProvider({ children }) {
     registerGiver(data) {
       return run((s) => {
         const id = nid(s, 'g');
-        s.givers.push({ id, name: data.name, type: data.type, area: data.area, address: data.address, lat: data.lat, lng: data.lng, licence: data.licence, phone: data.phone, hours: data.hours, verified: false, trust: 70 });
+        s.givers.push({ id, name: data.name, type: data.type, area: data.area, address: data.address, lat: data.lat, lng: data.lng, licence: data.licence, phone: data.phone, hours: data.hours, verified: true, trust: 70 });
         return id;
       });
     },
     registerOrg(data) {
       return run((s) => {
         const id = nid(s, 'o');
-        s.orgs.push({ id, name: data.name, type: data.type, area: data.area, address: data.address, lat: data.lat, lng: data.lng, registration: data.registration, contact: data.contact, phone: data.phone, verified: false, categories: data.categories || ['cooked'], vegOnly: !!data.vegOnly, avoidAllergens: data.avoidAllergens || [], dailyIntake: Number(data.dailyIntake) || 50, receivedToday: 0, storage: data.storage || 'Dry', peopleCapacity: Number(data.peopleCapacity) || 30 });
+        s.orgs.push({ id, name: data.name, type: data.type, area: data.area, address: data.address, lat: data.lat, lng: data.lng, registration: data.registration, contact: data.contact, phone: data.phone, verified: true, categories: data.categories || ['cooked'], vegOnly: !!data.vegOnly, avoidAllergens: data.avoidAllergens || [], dailyIntake: Number(data.dailyIntake) || 50, receivedToday: 0, storage: data.storage || 'Dry', peopleCapacity: Number(data.peopleCapacity) || 30 });
         s.autoAccept[id] = false;
+        // Standing demand per accepted category so the new org ranks for matching and shows offers.
+        const org = s.orgs[s.orgs.length - 1];
+        (org.categories || []).forEach((category) => {
+          s.demands.push({ id: nid(s, 'd'), orgId: id, category, quantity: org.dailyIntake, windowStart: '00:00', windowEnd: '23:59', diet: org.vegOnly ? 'veg' : 'any', allergenFree: org.avoidAllergens || [], active: true, fulfilledToday: 0, label: 'Standing' });
+        });
         return id;
       });
     },
@@ -560,9 +729,9 @@ export function StoreProvider({ children }) {
     },
 
     resetDemo() { const fresh = buildSeed(); fresh.rev = Math.max((stateRef.current.rev || 0) + 1, Date.now()); stateRef.current = fresh; setState(fresh); say('Demo data reset.'); },
-  }), [run, say]);
+  }), [run, say, cloudMode, cloudRun, session]);
 
-  const value = useMemo(() => ({ state, now, toast, actions }), [state, now, toast, actions]);
+  const value = useMemo(() => ({ state, now, toast, actions, cloudMode, cloudStatus }), [state, now, toast, actions, cloudMode, cloudStatus]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

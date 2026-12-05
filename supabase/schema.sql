@@ -125,6 +125,10 @@ create table if not exists tasks (
   km numeric, km_to_giver numeric, km_to_org numeric, eta_min int,
   cancelled boolean not null default false
 );
+-- Prototype-only delivery handoff codes. Replace with an Edge Function that returns
+-- the code only to the intended participant before production use.
+alter table tasks add column if not exists otp1_code text;
+alter table tasks add column if not exists otp2_code text;
 do $$ begin
   alter table listings add constraint listings_task_fk foreign key (task_id) references tasks(id) on delete set null;
 exception when duplicate_object then null; end $$;
@@ -432,6 +436,10 @@ drop policy if exists listings_giver on listings;
 create policy listings_giver on listings for all using (giver_id = my_giver_id() or is_admin()) with check (giver_id = my_giver_id() or is_admin());
 drop policy if exists listings_org_read on listings;
 create policy listings_org_read on listings for select using (org_id = my_org_id());
+drop policy if exists listings_org_offer_read on listings;
+create policy listings_org_offer_read on listings for select using (
+  id in (select listing_id from offers where org_id = my_org_id())
+);
 drop policy if exists listings_collector_read on listings;
 create policy listings_collector_read on listings for select using (
   id in (select listing_id from offers where kind = 'collector' and target_id = my_collector_id())
@@ -453,7 +461,11 @@ create policy offers_read on offers for select using (
   target_id in (coalesce(my_org_id(), '00000000-0000-0000-0000-000000000000'), coalesce(my_collector_id(), '00000000-0000-0000-0000-000000000000'))
   or listing_id in (select id from listings where giver_id = my_giver_id()) or is_admin());
 drop policy if exists offers_insert on offers;
-create policy offers_insert on offers for insert with check (listing_id in (select id from listings where giver_id = my_giver_id()) or is_admin());
+create policy offers_insert on offers for insert with check (
+  listing_id in (select id from listings where giver_id = my_giver_id())
+  or (kind = 'collector' and org_id = my_org_id() and listing_id in (select id from listings where org_id = my_org_id()))
+  or is_admin()
+);
 drop policy if exists offers_update on offers;
 create policy offers_update on offers for update using (
   target_id in (coalesce(my_org_id(), '00000000-0000-0000-0000-000000000000'), coalesce(my_collector_id(), '00000000-0000-0000-0000-000000000000'))
@@ -562,3 +574,105 @@ select 'Meridian CSR Fund', 50000 where not exists (select 1 from sponsors);
 
 -- Make yourself admin after signing up once:
 --   update profiles set role = 'admin' where id = (select id from auth.users where email = 'you@example.com');
+
+-- ===== Real-time offer flow: listing stays POSTED until the organisation accepts =====
+-- offers.org_id: the organisation an 'org' offer is addressed to (same value as target_id for kind='org').
+alter table offers add column if not exists org_id uuid references orgs(id) on delete cascade;
+update offers set org_id = target_id where kind = 'org' and org_id is null;
+create index if not exists offers_org_idx on offers(org_id, status);
+create index if not exists offers_listing_idx on offers(listing_id, status);
+
+create or replace function offers_sync_org() returns trigger language plpgsql as $$
+begin
+  if new.kind = 'org' and new.org_id is null then new.org_id := new.target_id; end if;
+  return new;
+end $$;
+drop trigger if exists offers_sync_org_trg on offers;
+create trigger offers_sync_org_trg before insert on offers for each row execute function offers_sync_org();
+
+-- Listing moves POSTED -> MATCHED only when an org offer is accepted; a pending org offer leaves it POSTED.
+create or replace function offers_on_org_response() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.kind = 'org' and new.status = 'accepted' and old.status is distinct from 'accepted' then
+    update listings set status = 'MATCHED', org_id = coalesce(new.org_id, new.target_id)
+     where id = new.listing_id and status in ('POSTED','ESCALATED');
+  end if;
+  return new;
+end $$;
+drop trigger if exists offers_on_org_response_trg on offers;
+create trigger offers_on_org_response_trg after update of status on offers for each row execute function offers_on_org_response();
+
+-- Make sure realtime carries offers and listings (idempotent).
+do $$ declare t text; begin
+  foreach t in array array['offers','listings'] loop
+    begin execute format('alter publication supabase_realtime add table %I', t);
+    exception when duplicate_object then null; when undefined_object then null; end;
+  end loop;
+end $$;
+alter table offers replica identity full;
+alter table listings replica identity full;
+
+-- ===== 10. Live collector handoff and proof settlement =====
+-- Accepting a collector offer creates the task in one transaction. This keeps
+-- task creation out of the browser and lets all three participant views update
+-- from the same source of truth.
+create or replace function offers_on_collector_response() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare l listings%rowtype; new_task_id uuid;
+begin
+  if new.kind = 'collector' and new.status = 'accepted' and old.status is distinct from 'accepted' then
+    select * into l from listings where id = new.listing_id for update;
+    if l.id is null or l.org_id is null then return new; end if;
+    select id into new_task_id from tasks where listing_id = l.id and not cancelled limit 1;
+    if new_task_id is null then
+      insert into tasks (listing_id, collector_id, org_id, giver_id, quantity, km, km_to_giver, km_to_org, eta_min)
+      values (l.id, new.target_id, l.org_id, l.giver_id, l.quantity,
+              coalesce(new.km_to_giver, 0) + coalesce(new.km_to_org, 0),
+              new.km_to_giver, new.km_to_org, greatest(3, round(coalesce(new.km_to_giver, 0) / 24 * 60)::int))
+      returning id into new_task_id;
+      update listings set status = 'ACCEPTED', task_id = new_task_id where id = l.id;
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists offers_on_collector_response_trg on offers;
+create trigger offers_on_collector_response_trg after update of status on offers for each row execute function offers_on_collector_response();
+
+create or replace function tasks_sync_listing_progress() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.picked_at is not null and old.picked_at is null then
+    update listings set status = 'PICKED_UP' where id = new.listing_id and status not in ('DISPUTED','CANCELLED');
+  end if;
+  if new.delivered_at is not null and old.delivered_at is null then
+    update listings set status = 'DELIVERED' where id = new.listing_id and status not in ('DISPUTED','CANCELLED');
+  end if;
+  return new;
+end $$;
+drop trigger if exists tasks_sync_listing_progress_trg on tasks;
+create trigger tasks_sync_listing_progress_trg after update of picked_at, delivered_at on tasks for each row execute function tasks_sync_listing_progress();
+
+create or replace function settle_delivery_after_proof() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare t tasks%rowtype; l listings%rowtype; c record; payout_status payout_status;
+begin
+  if new.type <> 'delivery' then return new; end if;
+  select * into t from tasks where id = new.task_id;
+  select * into l from listings where id = t.listing_id;
+  if t.id is null or l.id is null or t.delivered_at is null then return new; end if;
+  if exists (select 1 from disputes where task_id = t.id and status = 'open') then return new; end if;
+  select * into c from compute_commission(
+    greatest(0, extract(epoch from (l.safe_until - t.accepted_at)) / 60),
+    coalesce(t.km, 0), coalesce(t.delivered_qty, 0), l.category in ('cooked','packaged')
+  );
+  insert into payouts (task_id, collector_id, giver_id, collector_pay, giver_reward, platform_fee, sponsor_cost, urgency, meals)
+  values (t.id, t.collector_id, t.giver_id, c.collector_pay, c.giver_reward, c.platform_fee, c.sponsor_cost, c.urgency, t.delivered_qty)
+  on conflict (task_id) do nothing
+  returning status into payout_status;
+  update listings set status = case when coalesce(payout_status, 'PAID') = 'PAID' then 'PAID' else 'VERIFIED' end where id = l.id;
+  update orgs set received_today = received_today + coalesce(t.delivered_qty, 0) where id = t.org_id;
+  update collectors set completed = completed + 1 where id = t.collector_id;
+  return new;
+end $$;
+drop trigger if exists proofs_settle_delivery on proofs;
+create trigger proofs_settle_delivery after insert on proofs for each row execute function settle_delivery_after_proof();

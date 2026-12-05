@@ -74,7 +74,12 @@ export default function AuthForm({ role }) {
         const [lat, lng] = typeof geo === 'object' && geo ? [geo.lat, geo.lng] : AREAS[f.area];
         const data = { ...f, name: f.name.trim(), lat, lng };
         const id = role === 'giver' ? actions.registerGiver(data) : actions.registerOrg(data);
-        await signUp(role, { email: f.email, password: f.password, id });
+        const created = await signUp(role, { ...data, email: f.email, password: f.password, id });
+        if (created?.pendingConfirmation) {
+          setErr({ form: 'Account created. Check your email to confirm it, then sign in.' });
+          setMode('in');
+          return;
+        }
       }
       nav(cfg.dest, { replace: true });
     } catch (ex) {
