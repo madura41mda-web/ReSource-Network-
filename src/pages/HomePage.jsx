@@ -54,7 +54,8 @@ function Hero({ stats }) {
         </motion.p>
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.05 }} className="mt-9 flex flex-wrap gap-3">
           <Link to="/demo"><Magnetic className="text-base px-7 py-3.5">Run the live demo →</Magnetic></Link>
-          <Link to="/giver"><Magnetic variant="ghost" className="text-base px-7 py-3.5">Post surplus</Magnetic></Link>
+          <Link to="/login/giver"><Magnetic variant="ghost" className="text-base px-7 py-3.5">Give surplus</Magnetic></Link>
+            <Link to="/login/org"><Magnetic variant="ghost" className="text-base px-7 py-3.5">Receive</Magnetic></Link>
         </motion.div>
         <div className="mt-14 grid grid-cols-2 md:grid-cols-4 gap-3 max-w-4xl">
           <Stat label="Meals recovered" value={stats.meals} />

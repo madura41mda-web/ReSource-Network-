@@ -1,5 +1,6 @@
 // Shared UI kit. Every dashboard imports from here so the look stays one system.
 import React, { useEffect, useRef, useState } from 'react';
+import { LOW_POWER } from '../shell/lowPower';
 import { animate, motion } from 'motion/react';
 import { STATUS_LABEL, TIMELINE } from '../store/engine';
 import Tracker from './Tracker';
@@ -11,7 +12,8 @@ export const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); retu
 
 // Card with a cursor-following spotlight and optional 3D tilt.
 // No springs: one rAF-throttled style write per frame, CSS transition eases the tilt.
-export function Card({ children, className = '', tilt = false, ...rest }) {
+export function Card({ children, className = '', tilt: tiltProp = false, ...rest }) {
+  const tilt = tiltProp && !LOW_POWER;
   const ref = useRef(null);
   const raf = useRef(0);
   const last = useRef(null);

@@ -1,4 +1,8 @@
 import React, { Suspense, lazy } from 'react';
+import { AuthProvider, useAuth, isEmbed } from './auth/AuthContext';
+import GiverLogin from './pages/GiverLogin';
+import OrgLogin from './pages/OrgLogin';
+import LoginChooser from './pages/LoginChooser';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { MotionConfig, motion } from 'motion/react';
 import { StoreProvider } from './store/store';
@@ -52,6 +56,12 @@ const Collector = dashboard('CollectorView', 'Collector view');
 const Admin = dashboard('AdminView', 'Admin');
 const Sponsor = dashboard('SponsorView', 'Sponsor impact');
 
+function RequireAuth({ role, children }) {
+  const { session } = useAuth();
+  if (isEmbed() || (session && session.role === role)) return children;
+  return <Navigate to={`/login/${role}`} replace />;
+}
+
 function AnimatedRoutes() {
   const location = useLocation();
   return (
@@ -59,8 +69,11 @@ function AnimatedRoutes() {
         transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}>
         <Routes location={location}>
           <Route path="/" element={<HomePage />} />
-          <Route path="/giver" element={<Giver />} />
-          <Route path="/org" element={<Org />} />
+          <Route path="/login" element={<LoginChooser />} />
+          <Route path="/login/giver" element={<GiverLogin />} />
+          <Route path="/login/org" element={<OrgLogin />} />
+          <Route path="/giver" element={<RequireAuth role="giver"><Giver /></RequireAuth>} />
+          <Route path="/org" element={<RequireAuth role="org"><Org /></RequireAuth>} />
           <Route path="/collector" element={<Collector />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/sponsor" element={<Sponsor />} />
@@ -76,9 +89,11 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <BrowserRouter>
         <StoreProvider>
-          <MainLayout>
-            <AnimatedRoutes />
-          </MainLayout>
+          <AuthProvider>
+            <MainLayout>
+              <AnimatedRoutes />
+            </MainLayout>
+          </AuthProvider>
         </StoreProvider>
       </BrowserRouter>
     </MotionConfig>

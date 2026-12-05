@@ -1,0 +1,172 @@
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { motion } from 'motion/react';
+import { useAuth, DEMO_LOGINS } from '../auth/AuthContext';
+import { useStore } from '../store/store';
+import { Field, Magnetic, cx } from '../ui';
+
+const AREAS = {
+  Indiranagar: [12.9784, 77.6408], Koramangala: [12.9352, 77.6245], 'HSR Layout': [12.9116, 77.6474], Jayanagar: [12.925, 77.5938],
+  Whitefield: [12.9698, 77.75], 'JP Nagar': [12.9063, 77.5857], Peenya: [13.0285, 77.5197], Yelahanka: [13.1007, 77.5963], Other: [12.9716, 77.5946],
+};
+const CATS = [['cooked', 'Cooked food'], ['packaged', 'Packaged food']];
+const ALLERGENS = ['nuts', 'dairy', 'gluten', 'egg', 'soy'];
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const CFG = {
+  giver: {
+    title: 'Giver', blurb: 'Restaurants, caterers and textile units that have surplus to give.', dest: '/giver',
+    types: ['Restaurant', 'Caterer', 'Textile unit', 'Other'], other: { to: '/login/org', text: 'Are you an organisation? Log in here' },
+    required: { name: 'Business name', phone: 'Contact phone', address: 'Address', licence: 'FSSAI / GST licence', hours: 'Operating hours' },
+  },
+  org: {
+    title: 'Organisation', blurb: 'Shelters, orphanages and donation centres that receive surplus.', dest: '/org',
+    types: ['Shelter', 'Orphanage', 'Donation centre', 'Other'], other: { to: '/login/giver', text: 'Are you a giver? Log in here' },
+    required: { name: 'Organisation name', contact: 'Contact person', phone: 'Phone', address: 'Address', registration: 'Registration number' },
+  },
+};
+
+export default function AuthForm({ role }) {
+  const cfg = CFG[role];
+  const nav = useNavigate();
+  const { signIn, signUp, emailTaken } = useAuth();
+  const { actions } = useStore();
+  const [mode, setMode] = useState('in');
+  const [f, setF] = useState({ type: cfg.types[0], area: 'Indiranagar', categories: ['cooked'], avoidAllergens: [], vegOnly: false, dailyIntake: 100, peopleCapacity: 50, storage: 'Dry', email: '', password: '', confirm: '' });
+  const [err, setErr] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [geo, setGeo] = useState(null);
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const toggle = (k, v) => setF((x) => ({ ...x, [k]: x[k].includes(v) ? x[k].filter((i) => i !== v) : [...x[k], v] }));
+  const demo = DEMO_LOGINS[role];
+
+  const locate = () => {
+    if (!navigator.geolocation) return setGeo('Location not available.');
+    navigator.geolocation.getCurrentPosition(
+      (p) => setGeo({ lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5) }),
+      () => setGeo('Could not get location. The area default will be used.'),
+      { timeout: 8000 }
+    );
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const er = {};
+    if (!EMAIL_RE.test(f.email.trim())) er.email = 'Enter a valid email.';
+    if (mode === 'in') { if (!f.password) er.password = 'Enter your password.'; }
+    else {
+      if ((f.password || '').length < 8) er.password = 'At least 8 characters.';
+      if (f.confirm !== f.password) er.confirm = 'Passwords do not match.';
+      Object.entries(cfg.required).forEach(([k, label]) => { if (!String(f[k] || '').trim()) er[k] = `${label} is required.`; });
+      if (role === 'org') {
+        if (!f.categories.length) er.categories = 'Pick at least one category.';
+        if (!(Number(f.dailyIntake) > 0)) er.dailyIntake = 'Enter a number above zero.';
+        if (!(Number(f.peopleCapacity) > 0)) er.peopleCapacity = 'Enter a number above zero.';
+      }
+    }
+    setErr(er);
+    if (Object.keys(er).length) return;
+    setBusy(true);
+    try {
+      if (mode === 'in') await signIn(role, { email: f.email, password: f.password });
+      else {
+        if (await emailTaken(role, f.email)) { setErr({ email: 'An account with this email already exists.' }); return; }
+        const [lat, lng] = typeof geo === 'object' && geo ? [geo.lat, geo.lng] : AREAS[f.area];
+        const data = { ...f, name: f.name.trim(), lat, lng };
+        const id = role === 'giver' ? actions.registerGiver(data) : actions.registerOrg(data);
+        await signUp(role, { email: f.email, password: f.password, id });
+      }
+      nav(cfg.dest, { replace: true });
+    } catch (ex) {
+      setErr({ form: ex.message || 'Something went wrong.', ...(/password/i.test(ex.message) ? { password: ex.message } : {}) });
+    } finally { setBusy(false); }
+  };
+
+  const txt = (k, label, props = {}) => (
+    <Field label={label} error={err[k]}><input className="input" value={f[k] || ''} onChange={set(k)} {...props} /></Field>
+  );
+  const sel = (k, label, opts) => (
+    <Field label={label}><select className="input" value={f[k]} onChange={set(k)}>{opts.map((o) => <option key={o}>{o}</option>)}</select></Field>
+  );
+
+  return (
+    <div className="max-w-2xl mx-auto px-4 pt-28 pb-16">
+      <motion.form onSubmit={submit} noValidate initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} className="card p-6 sm:p-8 space-y-5">
+        <div>
+          <div className="label">{cfg.title} access</div>
+          <h1 className="font-display text-3xl">{mode === 'in' ? `${cfg.title} log in` : `Create ${cfg.title.toLowerCase()} account`}</h1>
+          <p className="text-sm text-bone-muted mt-1">{cfg.blurb}</p>
+        </div>
+        <div className="flex gap-1 p-1 rounded-full bg-ink-700/70 w-fit" role="tablist">
+          {[['in', 'Sign in'], ['up', 'Create account']].map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => { setMode(k); setErr({}); }}
+              className={cx('px-4 py-1.5 rounded-full text-sm', mode === k ? 'bg-pop text-ink font-semibold' : 'text-bone-muted')}>{l}</button>
+          ))}
+        </div>
+
+        {mode === 'up' && (
+          <div className="grid sm:grid-cols-2 gap-4">
+            {txt('name', cfg.required.name, { name: 'name', autoComplete: 'organization' })}
+            {sel('type', 'Type', cfg.types)}
+            {role === 'org' && txt('contact', 'Contact person')}
+            {txt('phone', role === 'org' ? 'Phone' : 'Contact phone', { type: 'tel' })}
+          </div>
+        )}
+        <div className="grid sm:grid-cols-2 gap-4">
+          {txt('email', 'Email', { type: 'email', name: 'email', autoComplete: 'email' })}
+          {txt('password', 'Password', { type: 'password', name: 'password', autoComplete: mode === 'in' ? 'current-password' : 'new-password' })}
+          {mode === 'up' && txt('confirm', 'Confirm password', { type: 'password', name: 'confirm', autoComplete: 'new-password' })}
+        </div>
+
+        {mode === 'up' && (
+          <>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">{txt('address', 'Address')}</div>
+              {sel('area', 'Area', Object.keys(AREAS))}
+              {role === 'giver' ? txt('licence', 'FSSAI / GST licence') : txt('registration', 'Registration number')}
+              {role === 'giver' && txt('hours', 'Operating hours', { placeholder: '09:00 - 21:00' })}
+            </div>
+            <div className="flex items-center gap-3 text-sm">
+              <button type="button" className="btn-ghost px-4 py-2 rounded-full" onClick={locate}>Use my location</button>
+              <span className="text-bone-dim">{typeof geo === 'object' && geo ? `Saved ${geo.lat}, ${geo.lng}` : typeof geo === 'string' ? geo : 'Optional. Otherwise the area centre is used.'}</span>
+            </div>
+            {role === 'org' && (
+              <div className="space-y-4">
+                <div>
+                  <span className="label">Accepted categories</span>
+                  <div className="flex gap-2 flex-wrap">{CATS.map(([k, l]) => (
+                    <button key={k} type="button" onClick={() => toggle('categories', k)} className={cx('px-3 py-1.5 rounded-full text-sm border', f.categories.includes(k) ? 'bg-pop text-ink border-pop' : 'border-bone/15 text-bone-muted')}>{l}</button>
+                  ))}</div>
+                  {err.categories && <span className="text-coral text-xs">{err.categories}</span>}
+                </div>
+                <div>
+                  <span className="label">Allergens to avoid</span>
+                  <div className="flex gap-2 flex-wrap">{ALLERGENS.map((a) => (
+                    <button key={a} type="button" onClick={() => toggle('avoidAllergens', a)} className={cx('px-3 py-1.5 rounded-full text-sm border', f.avoidAllergens.includes(a) ? 'bg-coral text-ink border-coral' : 'border-bone/15 text-bone-muted')}>{a}</button>
+                  ))}</div>
+                </div>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.vegOnly} onChange={(e) => setF((x) => ({ ...x, vegOnly: e.target.checked }))} /> Vegetarian food only</label>
+                <div className="grid sm:grid-cols-3 gap-4">
+                  {txt('dailyIntake', 'Daily intake (meals)', { type: 'number', min: 1 })}
+                  {txt('peopleCapacity', 'People capacity', { type: 'number', min: 1 })}
+                  {sel('storage', 'Storage', ['Dry', 'Dry + cold', 'Cold'])}
+                </div>
+              </div>
+            )}
+            <p className="text-xs text-bone-dim">New accounts are reviewed by an admin before {role === 'giver' ? 'posting' : 'receiving'} is enabled.</p>
+          </>
+        )}
+
+        {err.form && <div role="alert" className="text-sm text-coral bg-coral/10 rounded-xl px-3 py-2">{err.form}</div>}
+        <Magnetic type="submit" disabled={busy} className="w-full justify-center py-3.5">{busy ? 'Please wait' : mode === 'in' ? 'Sign in' : 'Create account'}</Magnetic>
+
+        {mode === 'in' && (
+          <button type="button" onClick={() => setF((x) => ({ ...x, email: demo.email, password: demo.password }))} className="text-xs text-bone-dim hover:text-pop block">
+            Demo login: {demo.email} / {demo.password} (click to fill)
+          </button>
+        )}
+        <div className="text-sm"><Link to={cfg.other.to} className="text-pop hover:underline">{cfg.other.text}</Link></div>
+      </motion.form>
+    </div>
+  );
+}

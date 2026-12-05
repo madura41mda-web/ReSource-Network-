@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import ErrorBoundary from './ErrorBoundary';
+import { LOW_POWER } from './lowPower';
 
 const Background3D = lazy(() => import('./Background3D'));
 
@@ -18,7 +19,7 @@ export default function BackgroundLayer() {
   const [still, setStill] = useState(false);
   const spot = useRef(null);
   useEffect(() => {
-    setGl(hasWebGL());
+    setGl(!LOW_POWER && hasWebGL());
     setStill(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }, []);
   // One cheap transform per frame; no layout, no document-wide style recalc.

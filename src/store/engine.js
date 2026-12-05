@@ -36,7 +36,7 @@ export const CATEGORIES = {
   cooked: { label: 'Cooked food', food: true, unit: 'meals' },
   packaged: { label: 'Packaged food', food: true, unit: 'portions' },
   fabric: { label: 'Fabric (phase 2)', food: false, unit: 'kg', phase2: true },
-  garments: { label: 'Garments (phase 2)', food: false, unit: 'pieces', phase2: true },
+  garments: { label: '(coming soon)', food: false, unit: 'pieces', phase2: true },
 };
 
 export const CONFIG = {

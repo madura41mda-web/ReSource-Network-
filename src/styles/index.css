@@ -99,7 +99,7 @@
 /* ===== ReSource v2 design system ===== */
 :root { --pop:#C8FF2E; --coral:#FF5B3A; --sky:#4FE0F0; --ink:#08090A; --bone:#F2F0EA; --mx:50vw; --my:50vh; }
 body { background:#08090A; color:#F2F0EA; }
-.glass { background:rgba(15,17,18,.72); backdrop-filter:blur(8px); border:1px solid rgba(242,240,234,.09); }
+.glass { background:rgba(15,17,18,.88); border:1px solid rgba(242,240,234,.09); }
 .card { background:linear-gradient(160deg,rgba(24,27,29,.9),rgba(12,14,15,.92)); border:1px solid rgba(242,240,234,.08); border-radius:20px; position:relative; overflow:hidden; }
 .card-spot::before { content:''; position:absolute; inset:0; pointer-events:none; opacity:0; transition:opacity .3s;
   background:radial-gradient(360px circle at var(--sx,50%) var(--sy,50%), rgba(200,255,46,.12), transparent 60%); }
@@ -130,3 +130,6 @@ input[type=range].slider { -webkit-appearance:none; appearance:none; height:4px;
 input[type=range].slider::-webkit-slider-thumb { -webkit-appearance:none; width:20px; height:20px; border-radius:50%; background:#C8FF2E; box-shadow:0 0 0 6px rgba(200,255,46,.18); cursor:pointer; }
 input[type=range].slider::-moz-range-thumb { width:20px; height:20px; border:0; border-radius:50%; background:#C8FF2E; cursor:pointer; }
 .embed-body { background:#08090A; }
+
+/* perf: skip rendering of offscreen long sections */
+main section, .cv-auto { content-visibility:auto; contain-intrinsic-size:auto 600px; }

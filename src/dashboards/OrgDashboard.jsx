@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Bell, ShieldAlert } from 'lucide-react';
+import { useAuth, useSessionActor } from '../auth/AuthContext';
 import { useStore } from '../store/store';
 import { Card, Empty, Magnetic, ago, cx } from '../ui';
 import { buildOrgData } from './org/data';
@@ -48,7 +49,10 @@ function Bell_({ userId }) {
 
 export default function OrgDashboard({ actorId = 'o1' }) {
   const { state, actions } = useStore();
-  const [actor, setActor] = useState(actorId);
+  const sessionId = useSessionActor('org');
+  const { signOut } = useAuth();
+  const [actorSel, setActor] = useState(actorId);
+  const actor = sessionId || actorSel;
   const [tab, setTab] = useState('overview');
   const d = useMemo(() => buildOrgData(state, actor), [state, actor]);
   const org = d.org;
@@ -67,9 +71,10 @@ export default function OrgDashboard({ actorId = 'o1' }) {
               : <span className="px-2 py-0.5 rounded-full bg-coral/15 text-coral text-[11px] font-semibold">Pending approval</span>}</div>}
         </div>
         <div className="flex items-center gap-3">
+          {sessionId ? <button type="button" onClick={signOut} className="btn-ghost px-4 py-2 rounded-full text-sm">Sign out</button> : (
           <select aria-label="Switch organisation" className="input !w-auto" value={actor} onChange={(e) => { setActor(e.target.value); setTab('overview'); }}>
             {state.orgs.map((o) => <option key={o.id} value={o.id}>{o.name}{o.verified ? '' : ' (pending)'}</option>)}
-          </select>
+          </select>)}
           <Bell_ userId={actor} />
         </div>
       </header>

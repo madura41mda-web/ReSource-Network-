@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
+import { useAuth } from '../../auth/AuthContext';
 import { useStore } from '../../store/store';
 
 const LINKS = [
@@ -14,6 +15,7 @@ const LINKS = [
 
 export default function Navbar() {
   const { state } = useStore();
+  const { session, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   const live = useMemo(
@@ -49,6 +51,12 @@ export default function Navbar() {
               <span className="w-2 h-2 rounded-full bg-pop pulse-dot" />
               <span className="text-bone-muted">{live} live</span>
             </div>
+            {session ? (
+              <>
+                <Link to={session.role === 'giver' ? '/giver' : '/org'} className="hidden sm:block px-3 py-1.5 text-sm text-pop">My dashboard</Link>
+                <button type="button" onClick={signOut} className="btn-ghost px-4 py-1.5 rounded-full text-sm">Log out</button>
+              </>
+            ) : <Link to="/login" className="btn-pop px-4 py-1.5 rounded-full text-sm font-semibold">Log in</Link>}
             <button className="lg:hidden w-10 h-10 rounded-full btn-ghost grid place-items-center" aria-label="Menu" onClick={() => setOpen((o) => !o)}>
               <span className="relative w-4 h-3 block">
                 <motion.span className="absolute left-0 right-0 h-0.5 bg-bone top-0" animate={{ rotate: open ? 45 : 0, y: open ? 5 : 0 }} />

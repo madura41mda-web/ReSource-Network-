@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { statsFor, useStore } from '../store/store';
 import { Card, Countdown, Empty, EventFeed, Magnetic, SectionTitle, Stat, StatusBadge, StatusTimeline, ago, cx } from '../ui';
+import { useAuth, useSessionActor } from '../auth/AuthContext';
 import PostForm from './giver/PostForm';
 import LiveBoard from './giver/LiveBoard';
 import { History, Impact, Onboarding, Rewards, Settings } from './giver/Reports';
@@ -108,10 +109,12 @@ function Overview({ state, now, giver, onPost, goLive }) {
 
 export default function GiverDashboard({ actorId = 'g1' }) {
   const { state, now, actions } = useStore();
+  const sessionId = useSessionActor('giver');
+  const { signOut } = useAuth();
   const [actor, setActor] = useState(actorId);
   const [tab, setTab] = useState('overview');
   const [prefill, setPrefill] = useState(null);
-  const giver = state.givers.find((g) => g.id === actor) || state.givers[0];
+  const giver = state.givers.find((g) => g.id === (sessionId || actor)) || state.givers[0];
   const notes = useMemo(() => state.notifications.filter((n) => n.userId === giver.id), [state.notifications, giver.id]);
   const activeCount = state.listings.filter((l) => l.giverId === giver.id && ['POSTED', 'MATCHED', 'ACCEPTED', 'ESCALATED', 'PICKED_UP'].includes(l.status)).length;
 
@@ -130,19 +133,24 @@ export default function GiverDashboard({ actorId = 'g1' }) {
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
         <div className="flex items-center gap-2">
           <span className="font-display text-xl">Giver</span>
+          {sessionId ? <span className="text-sm font-semibold">{giver.name}</span> : (
           <select aria-label="Switch giver" value={giver.id} onChange={(e) => { setActor(e.target.value); setTab('overview'); setPrefill(null); }} className="input !w-auto !py-1.5 text-sm">
             {GIVER_IDS.map((id) => {
               const g = state.givers.find((x) => x.id === id);
               return g ? <option key={id} value={id}>{g.name}{g.verified ? '' : ' (pending)'}</option> : null;
             })}
-          </select>
+          </select>)}
           {giver.verified ? <span className="text-[11px] px-2.5 py-1 rounded-full bg-pop/15 text-pop font-semibold">Verified giver</span> : <span className="text-[11px] px-2.5 py-1 rounded-full bg-coral/20 text-coral font-semibold">Pending</span>}
         </div>
+        <div className="flex items-center gap-2">
+        {sessionId && <button type="button" onClick={signOut} className="btn-ghost px-4 py-2 rounded-full text-sm">Sign out</button>}
         <Bell notes={notes} onOpen={() => setTimeout(() => actions.markRead(giver.id), 1500)} />
+        </div>
       </div>
 
       {!giver.verified ? (
         <div>
+          <div role="status" className="card p-4 mb-4 text-sm border-coral/40 text-coral">Pending verification. An admin must approve your account before you can post surplus.</div>
           <Onboarding key={giver.id} giver={giver} />
           <div className="text-center mt-4">
             <Magnetic variant="ghost" onClick={() => actions.approve('giver', giver.id)}>Demo: approve as admin</Magnetic>

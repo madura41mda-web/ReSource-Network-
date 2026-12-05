@@ -540,6 +540,25 @@ export function StoreProvider({ children }) {
       });
     },
 
+    registerGiver(data) {
+      return run((s) => {
+        const id = nid(s, 'g');
+        s.givers.push({ id, name: data.name, type: data.type, area: data.area, address: data.address, lat: data.lat, lng: data.lng, licence: data.licence, phone: data.phone, hours: data.hours, verified: false, trust: 70 });
+        return id;
+      });
+    },
+    registerOrg(data) {
+      return run((s) => {
+        const id = nid(s, 'o');
+        s.orgs.push({ id, name: data.name, type: data.type, area: data.area, address: data.address, lat: data.lat, lng: data.lng, registration: data.registration, contact: data.contact, phone: data.phone, verified: false, categories: data.categories || ['cooked'], vegOnly: !!data.vegOnly, avoidAllergens: data.avoidAllergens || [], dailyIntake: Number(data.dailyIntake) || 50, receivedToday: 0, storage: data.storage || 'Dry', peopleCapacity: Number(data.peopleCapacity) || 30 });
+        s.autoAccept[id] = false;
+        return id;
+      });
+    },
+    updateProfile(kind, id, patch) {
+      run((s) => { const x = byId({ giver: s.givers, org: s.orgs, collector: s.collectors }[kind] || [], id); if (x) Object.assign(x, patch); });
+    },
+
     resetDemo() { const fresh = buildSeed(); fresh.rev = Math.max((stateRef.current.rev || 0) + 1, Date.now()); stateRef.current = fresh; setState(fresh); say('Demo data reset.'); },
   }), [run, say]);
 

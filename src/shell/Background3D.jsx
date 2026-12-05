@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 
 // Quiet backdrop: a few dim wireframe nodes, faint links, two tiny lime packets.
@@ -13,6 +13,17 @@ const NODES = [
 ];
 const EDGES = [[0, 2], [1, 2], [2, 3], [2, 4], [3, 5], [4, 5]];
 const PACKET_EDGES = [[0, 2], [3, 5]];
+
+// Slow drift does not need 60fps: render on demand at ~20fps.
+function Throttle({ paused }) {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    if (paused) return undefined;
+    const id = setInterval(() => invalidate(), 50);
+    return () => clearInterval(id);
+  }, [paused, invalidate]);
+  return null;
+}
 
 function Scene({ pointer, still }) {
   const group = useRef();
@@ -81,9 +92,10 @@ export default function Background3D({ still = false }) {
   }, []);
   return (
     <Canvas dpr={1} camera={{ position: [0, 0, 10], fov: 50 }}
-      frameloop={still ? 'demand' : hidden ? 'never' : 'always'}
+      frameloop={hidden ? 'never' : 'demand'}
       gl={{ antialias: false, alpha: true, powerPreference: 'low-power' }}
       style={{ pointerEvents: 'none' }}>
+      <Throttle paused={still || hidden} />
       <Scene pointer={pointer} still={still} />
     </Canvas>
   );
