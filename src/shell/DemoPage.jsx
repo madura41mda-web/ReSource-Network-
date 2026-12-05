@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { useStore } from '../store/store';
 
@@ -7,6 +7,7 @@ const PANELS = [
   { key: 'org', title: 'Organisation', sub: 'Asha Night Shelter', src: '/org?embed=1', tone: 'text-sky' },
   { key: 'collector', title: 'Collector', sub: 'Raghavendra Rao', src: '/collector?embed=1', tone: 'text-coral' },
 ];
+const DEMO_LISTING_KEY = 'resource_demo_listing_id';
 
 function demoPhoto(label) {
   try {
@@ -25,8 +26,17 @@ function demoPhoto(label) {
 
 export default function DemoPage() {
   const { state, actions } = useStore();
-  const [listingId, setListingId] = useState(null);
+  const [listingId, setListingId] = useState(() => {
+    try { return localStorage.getItem(DEMO_LISTING_KEY); } catch { return null; }
+  });
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (listingId) localStorage.setItem(DEMO_LISTING_KEY, listingId);
+      else localStorage.removeItem(DEMO_LISTING_KEY);
+    } catch { /* storage is optional */ }
+  }, [listingId]);
 
   const listing = state.listings.find((l) => l.id === listingId);
   const task = listing ? state.tasks.find((t) => t.listingId === listing.id) : null;

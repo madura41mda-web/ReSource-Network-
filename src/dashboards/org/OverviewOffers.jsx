@@ -3,8 +3,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Check, Phone, X } from 'lucide-react';
 import { CATEGORIES } from '../../store/engine';
 import { useStore } from '../../store/store';
-import { Card, Countdown, Counter, Empty, EventFeed, SectionTitle, Stat, StatusBadge, StatusTimeline, Tag, clock } from '../../ui';
-import { Chip, ProgressBar } from './parts';
+import { Card, Countdown, Empty, EventFeed, SectionTitle, Stat, StatusTimeline, Tag, clock } from '../../ui';
+import { Chip } from './parts';
 import { etaFor } from './data';
 
 const DECLINE_REASONS = ['Over capacity', 'Wrong diet', 'Too far', 'Wrong time', 'Allergen risk', 'Storage full'];
@@ -16,7 +16,6 @@ export function OfferCard({ offer, d }) {
   const l = d.listingOf(offer.listingId);
   if (!l) return null;
   const g = d.giverOf(l.giverId);
-  const matchesDemand = d.demands.some((x) => x.active && x.category === l.category);
   return (
     <motion.div layout initial={{ opacity: 0, y: 16, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, x: -60 }}>
       <Card tilt className="p-5">
@@ -36,7 +35,6 @@ export function OfferCard({ offer, d }) {
           {(l.allergens || []).map((a) => <Tag key={a} tone="coral">{a}</Tag>)}
           <Tag>{offer.km} km away</Tag>
           <Tag>Safe until {clock(l.safeUntil)}</Tag>
-          {matchesDemand && <Tag tone="pop">Matches standing demand</Tag>}
           {offer.autoAccepted && <Tag tone="pop">Auto-accepted</Tag>}
         </div>
         {l.notes && <div className="text-xs text-bone-dim mt-2">Note: {l.notes}</div>}
@@ -63,43 +61,9 @@ export function OfferCard({ offer, d }) {
   );
 }
 
-export function Offers({ d }) {
-  return (
-    <div>
-      <SectionTitle>Incoming offers</SectionTitle>
-      <div className="grid lg:grid-cols-2 gap-4">
-        <AnimatePresence mode="popLayout">
-          {d.offers.map((o) => <OfferCard key={o.id} offer={o} d={d} />)}
-        </AnimatePresence>
-      </div>
-      {!d.offers.length && <Empty title="No pending offers" body="New offers appear here live the moment a giver posts matching surplus." />}
-      {d.pastOffers.length > 0 && (
-        <div className="mt-8">
-          <div className="label">Recent offers</div>
-          <div className="space-y-1.5">
-            {d.pastOffers.map((o) => {
-              const l = d.listingOf(o.listingId);
-              return (
-                <div key={o.id} className="flex items-center gap-3 text-sm text-bone-muted">
-                  <Tag tone={o.status === 'accepted' ? 'pop' : 'coral'}>{o.status}</Tag>
-                  <span>{l ? `${l.quantity} ${l.unit} ${l.description}` : o.listingId}</span>
-                  {o.reason && <span className="text-bone-dim">· {o.reason}</span>}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function Overview({ d, go }) {
+export function Overview({ d }) {
   const { state, now } = useStore();
   const s = d.stats;
-  const needTotal = d.demands.filter((x) => x.active).reduce((a, x) => a + x.quantity, 0);
-  const got = d.demands.filter((x) => x.active).reduce((a, x) => a + Math.min(x.quantity, x.fulfilledToday || 0), 0);
-  const pct = needTotal ? (got / needTotal) * 100 : 0;
   const resp = d.responseSec;
   return (
     <div className="space-y-8">
@@ -118,28 +82,9 @@ export function Overview({ d, go }) {
         <Stat label="Deliveries verified" value={s.deliveries} accent="bone" hint={`${d.org.receivedToday || 0} items today`} />
       </div>
 
-      <Card className="p-6">
-        <div className="flex items-end justify-between mb-3">
-          <div>
-            <div className="label">Today's need vs received</div>
-            <div className="font-display text-3xl"><Counter value={got} /> <span className="text-bone-dim text-xl">/ {needTotal}</span></div>
-          </div>
-          <div className="font-display text-4xl text-pop"><Counter value={Math.round(pct)} suffix="%" /></div>
-        </div>
-        <ProgressBar pct={pct} />
-        <div className="grid sm:grid-cols-3 gap-3 mt-4">
-          {d.demands.filter((x) => x.active).map((x) => (
-            <div key={x.id} className="text-xs text-bone-muted">
-              <div className="flex justify-between mb-1"><span>{x.label || CATEGORIES[x.category]?.label} {x.windowStart}-{x.windowEnd}</span><span>{Math.min(x.quantity, x.fulfilledToday || 0)}/{x.quantity}</span></div>
-              <ProgressBar pct={((x.fulfilledToday || 0) / x.quantity) * 100} tone="coral" />
-            </div>
-          ))}
-        </div>
-      </Card>
-
       <div className="grid lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-4">
-          <SectionTitle right={d.offers.length > 0 && <button type="button" onClick={() => go('offers')} className="text-pop text-sm">Review {d.offers.length} pending offer{d.offers.length > 1 ? 's' : ''} →</button>}>Incoming now</SectionTitle>
+          <SectionTitle>Incoming now</SectionTitle>
           <AnimatePresence>
             {d.openTasks.map((t) => {
               const l = d.listingOf(t.listingId);

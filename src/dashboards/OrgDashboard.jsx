@@ -5,14 +5,13 @@ import { useAuth, useSessionActor } from '../auth/AuthContext';
 import { useStore } from '../store/store';
 import { Card, Empty, Magnetic, ago, cx } from '../ui';
 import { buildOrgData } from './org/data';
-import Demand from './org/Demand';
 import Receive from './org/Receive';
 import Collectors from './org/Collectors';
-import { Offers, Overview } from './org/OverviewOffers';
+import { Overview } from './org/OverviewOffers';
 import { Capacity, Feedback, History, Reach } from './org/Tabs';
 
 const TABS = [
-  ['overview', 'Overview'], ['demand', 'Demand'], ['offers', 'Offers'], ['receive', 'Receive'],
+  ['overview', 'Overview'], ['receive', 'Receive'],
   ['capacity', 'Capacity'], ['reach', 'Reach'], ['history', 'History'], ['feedback', 'Feedback'], ['collectors', 'Collectors'],
 ];
 
@@ -58,7 +57,7 @@ export default function OrgDashboard({ actorId = 'o1' }) {
   const d = useMemo(() => buildOrgData(state, actor), [state, actor]);
   const org = d.org;
 
-  const badge = { offers: d.offers.length, receive: d.receivable.length };
+  const badge = { receive: d.receivable.length };
 
   return (
     <div className="min-h-screen bg-ink text-bone px-4 md:px-8 py-6 max-w-7xl mx-auto">
@@ -91,9 +90,7 @@ export default function OrgDashboard({ actorId = 'o1' }) {
           </nav>
           <AnimatePresence mode="wait">
             <motion.div key={`${actor}-${tab}`} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}>
-              {tab === 'overview' && <Overview d={d} go={setTab} />}
-              {tab === 'demand' && <Demand d={d} />}
-              {tab === 'offers' && <Offers d={d} />}
+              {tab === 'overview' && <Overview d={d} />}
               {tab === 'receive' && <Receive d={d} />}
               {tab === 'capacity' && <Capacity d={d} />}
               {tab === 'reach' && <Reach d={d} />}
