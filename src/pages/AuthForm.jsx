@@ -17,7 +17,7 @@ const CFG = {
   giver: {
     title: 'Giver', blurb: 'Restaurants, caterers and textile units that have surplus to give.', dest: '/giver',
     types: ['Restaurant', 'Caterer', 'Textile unit', 'Other'], other: { to: '/login/org', text: 'Are you an organisation? Log in here' },
-    required: { name: 'Business name', phone: 'Contact phone', address: 'Address', licence: 'FSSAI / GST licence', hours: 'Operating hours' },
+    required: { name: 'Business name', phone: 'Contact phone', address: 'Address' },
   },
   org: {
     title: 'Organisation', blurb: 'Shelters, orphanages and donation centres that receive surplus.', dest: '/org',
@@ -29,12 +29,14 @@ const CFG = {
 export default function AuthForm({ role }) {
   const cfg = CFG[role];
   const nav = useNavigate();
-  const { signIn, signUp, emailTaken } = useAuth();
+  const { signIn, signUp, emailTaken, resendConfirmation, authError } = useAuth();
   const { actions } = useStore();
   const [mode, setMode] = useState('in');
   const [f, setF] = useState({ type: cfg.types[0], area: 'Indiranagar', categories: ['cooked'], avoidAllergens: [], vegOnly: false, dailyIntake: 100, peopleCapacity: 50, storage: 'Dry', email: '', password: '', confirm: '' });
   const [err, setErr] = useState({});
   const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resent, setResent] = useState(false);
   const [geo, setGeo] = useState(null);
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const toggle = (k, v) => setF((x) => ({ ...x, [k]: x[k].includes(v) ? x[k].filter((i) => i !== v) : [...x[k], v] }));
@@ -83,7 +85,8 @@ export default function AuthForm({ role }) {
       }
       nav(cfg.dest, { replace: true });
     } catch (ex) {
-      setErr({ form: ex.message || 'Something went wrong.', ...(/password/i.test(ex.message) ? { password: ex.message } : {}) });
+      const message = ex.message || 'Something went wrong.';
+      setErr({ form: message, resend: /email not confirmed|confirm your email/i.test(message), ...(/password/i.test(message) ? { password: message } : {}) });
     } finally { setBusy(false); }
   };
 
@@ -128,8 +131,7 @@ export default function AuthForm({ role }) {
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2">{txt('address', 'Address')}</div>
               {sel('area', 'Area', Object.keys(AREAS))}
-              {role === 'giver' ? txt('licence', 'FSSAI / GST licence') : txt('registration', 'Registration number')}
-              {role === 'giver' && txt('hours', 'Operating hours', { placeholder: '09:00 - 21:00' })}
+              {role === 'org' && txt('registration', 'Registration number')}
             </div>
             <div className="flex items-center gap-3 text-sm">
               <button type="button" className="btn-ghost px-4 py-2 rounded-full" onClick={locate}>Use my location</button>
@@ -162,7 +164,31 @@ export default function AuthForm({ role }) {
           </>
         )}
 
-        {err.form && <div role="alert" className="text-sm text-coral bg-coral/10 rounded-xl px-3 py-2">{err.form}</div>}
+        {(authError || err.form) && <div role="alert" className="text-sm text-coral bg-coral/10 rounded-xl px-3 py-2">{authError || err.form}</div>}
+        {(authError || err.resend) && mode === 'in' && (
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={resending || !EMAIL_RE.test(f.email.trim())}
+              onClick={async () => {
+                setResending(true);
+                setResent(false);
+                try {
+                  await resendConfirmation(role, f.email);
+                  setResent(true);
+                } catch (ex) {
+                  setErr((current) => ({ ...current, form: ex.message || 'Could not resend the confirmation email.' }));
+                } finally {
+                  setResending(false);
+                }
+              }}
+              className="text-sm text-pop hover:underline disabled:opacity-40"
+            >
+              {resending ? 'Sending confirmation email…' : 'Resend confirmation email'}
+            </button>
+            {resent && <div className="text-xs text-pop">A fresh confirmation link was sent. Use the newest email.</div>}
+          </div>
+        )}
         <Magnetic type="submit" disabled={busy} className="w-full justify-center py-3.5">{busy ? 'Please wait' : mode === 'in' ? 'Sign in' : 'Create account'}</Magnetic>
 
         {mode === 'in' && (

@@ -79,6 +79,15 @@ const Ctx = createContext(null);
 
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(readSession);
+  const [authError, setAuthError] = useState(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    if (params.get('error_code') === 'otp_expired') {
+      setAuthError('This confirmation link expired or was already used. Request a new confirmation email.');
+      window.history.replaceState({}, document.title, `${window.location.pathname}${window.location.search}`);
+    }
+  }, []);
 
   useEffect(() => {
     if (!supabaseConfigured || !supabase) return undefined;
@@ -124,10 +133,16 @@ export function AuthProvider({ children }) {
 
   const signUp = useCallback(async (role, data) => {
     if (supabaseConfigured && supabase) {
+      const metadata = Object.fromEntries(
+        Object.entries(data).filter(([key]) => !['password', 'confirm', 'email', 'id'].includes(key)),
+      );
       const { data: result, error } = await supabase.auth.signUp({
         email: data.email.trim().toLowerCase(),
         password: data.password,
-        options: { data: { ...data, role } },
+        options: {
+          data: { ...metadata, role },
+          emailRedirectTo: `${window.location.origin}/login/${role}`,
+        },
       });
       if (error) throw new Error(error.message);
       if (!result.session) return { pendingConfirmation: true, provider: 'supabase', role };
@@ -138,6 +153,18 @@ export function AuthProvider({ children }) {
     const next = await localAdapter.signUp(role, data);
     setSession(next);
     return next;
+  }, []);
+
+  const resendConfirmation = useCallback(async (role, email) => {
+    if (!supabaseConfigured || !supabase || email.trim().toLowerCase().endsWith('@demo.in')) {
+      throw new Error('Demo accounts do not require email confirmation.');
+    }
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: email.trim().toLowerCase(),
+      options: { emailRedirectTo: `${window.location.origin}/login/${role}` },
+    });
+    if (error) throw new Error(error.message);
   }, []);
 
   const signOut = useCallback(async () => {
@@ -151,7 +178,7 @@ export function AuthProvider({ children }) {
     return localAdapter.hasEmail(role, email);
   }, []);
 
-  const value = useMemo(() => ({ session, signIn, signUp, signOut, emailTaken, cloudEnabled: supabaseConfigured }), [session, signIn, signUp, signOut, emailTaken]);
+  const value = useMemo(() => ({ session, signIn, signUp, signOut, emailTaken, resendConfirmation, authError, cloudEnabled: supabaseConfigured }), [session, signIn, signUp, signOut, emailTaken, resendConfirmation, authError]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
