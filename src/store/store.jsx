@@ -300,13 +300,15 @@ export function StoreProvider({ children }) {
       const cur = stateRef.current;
       const need = cur.offers.some((o) => o.status === 'pending' && o.expiresAt <= t)
         || cur.listings.some((l) => ['POSTED', 'MATCHED', 'ESCALATED', 'ACCEPTED'].includes(l.status) && l.safeUntil < t);
-      if (need) mutate((s) => { expireOffers(s, t); });
+      // Cloud offers are authoritative in Supabase. Do not expire them only in
+      // this browser, or a refresh can hide a still-pending offer locally.
+      if (need && !cloudMode) mutate((s) => { expireOffers(s, t); });
     };
     const id = setInterval(tick, live ? 1000 : 30000);
     document.addEventListener('visibilitychange', tick);
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live]);
+  }, [live, cloudMode]);
 
   const say = useCallback((message, tone = 'ok') => {
     const id = Date.now() + Math.random();
