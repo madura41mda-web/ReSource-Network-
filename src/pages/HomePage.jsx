@@ -10,7 +10,7 @@ const FLOW = [
   { n: '02', t: 'Match', d: 'The engine filters by category, diet and capacity, ranks shelters by standing demand first, then picks the nearest collector who can beat the clock.', c: 'bg-sky text-ink' },
   { n: '03', t: 'Pickup OTP', d: 'The giver sees a 4-digit code. The collector types it in, snaps a photo and logs the quantity. No code, no pickup.', c: 'bg-coral text-ink' },
   { n: '04', t: 'Deliver OTP', d: 'At the shelter the collector shows a second code. The shelter types it, confirms quantity and how many people ate.', c: 'bg-pop text-ink' },
-  { n: '05', t: 'Paid', d: 'Only after delivery and verification: collector paid, giver rewarded, an impact record written. Never on posting.', c: 'bg-bone text-ink' },
+  { n: '05', t: 'Done', d: 'The shelter confirms the second code and the delivery is marked done. Everyone sees it live.', c: 'bg-bone text-ink' },
 ];
 
 const ROLES = [
@@ -204,7 +204,6 @@ const SAFETY = [
   ['Packaging checklist', 'Sealed, labelled, covered. Posting is blocked until ticked.'],
   ['Diet and allergens', 'Veg or non-veg and allergens are required. Receivers can exclude them.'],
   ['Verified receivers only', 'Unverified organisations never get offers.'],
-  ['Auto donation record', 'Donor, recipient, collector, date, item and quantity for every delivery.'],
 ];
 
 function Safety() {
@@ -228,8 +227,8 @@ function Impact({ stats }) {
     ['Meals recovered', stats.meals, '', 'pop'],
     ['Est. weight (kg)', stats.weightKg, '', 'bone'],
     ['People reached', stats.people, '', 'sky'],
-    ['Collectors paid', stats.collectorsPaid, '', 'coral'],
-    ['Cost per meal', stats.costPerMeal, '₹', 'pop'],
+    ['Collectors involved', stats.collectorsPaid, '', 'coral'],
+    ['Deliveries done', stats.deliveries, '', 'pop'],
     ['Avg time to pickup (min)', stats.avgPickupMin, '', 'bone'],
   ];
   return (

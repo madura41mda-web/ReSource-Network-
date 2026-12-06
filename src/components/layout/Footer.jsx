@@ -13,7 +13,6 @@ export default function Footer() {
           <div className="font-display text-3xl">ReSource<span className="text-pop">.</span> Network</div>
           <p className="text-sm text-bone-muted mt-3 max-w-sm">
             Surplus food goes from kitchens to shelters in under an hour, proven by two OTPs and a photo.
-            Payments, wallets, GPS and licence lookups are simulated in this prototype.
           </p>
           <button onClick={() => actions.resetDemo()} className="btn-ghost text-xs px-4 py-2 mt-5 hover:border-pop hover:text-pop transition-colors">
             Reset demo data
@@ -28,7 +27,6 @@ export default function Footer() {
         <div className="text-sm space-y-2">
           <div className="label">Notes</div>
           <p className="text-bone-muted">No beneficiary personal data is stored, only aggregate counts.</p>
-          <p className="text-bone-dim text-xs">Check current FSSAI surplus food recovery rules for registration and record keeping. This is not legal advice.</p>
         </div>
       </div>
     </footer>

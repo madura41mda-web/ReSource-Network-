@@ -9,7 +9,7 @@ const STORAGE = ['Dry', 'Cold', 'Dry + cold'];
 // Used for onboarding an unverified organisation and as the profile editor for verified ones.
 export default function Onboarding({ org, onSave, submitLabel = 'Save profile' }) {
   const [f, setF] = useState(() => ({
-    name: org.name, type: org.type, address: org.address, contact: org.contact, phone: org.phone || '',
+    name: org.name, type: org.type, address: org.address, contact: org.contact, phone: String(org.phone || '').replace(/\D/g, '').slice(-10),
     dailyIntake: org.dailyIntake, peopleCapacity: org.peopleCapacity, storage: org.storage,
   }));
   const [errors, setErrors] = useState({});
@@ -20,6 +20,7 @@ export default function Onboarding({ org, onSave, submitLabel = 'Save profile' }
     if (!f.name.trim()) er.name = 'Required.';
     if (!f.address.trim()) er.address = 'Required.';
     if (!f.contact.trim()) er.contact = 'Required.';
+    if (f.phone && !/^\d{10}$/.test(f.phone)) er.phone = 'Enter a 10-digit phone number.';
     if (!(Number(f.dailyIntake) > 0)) er.dailyIntake = 'Enter a daily intake limit.';
     if (!(Number(f.peopleCapacity) > 0)) er.peopleCapacity = 'Enter people served capacity.';
     setErrors(er);
@@ -34,7 +35,7 @@ export default function Onboarding({ org, onSave, submitLabel = 'Save profile' }
         <Field label="Type"><select className="input" value={f.type} onChange={up('type')}>{TYPES.map((t) => <option key={t}>{t}</option>)}</select></Field>
         <Field label="Address" error={errors.address}><input className="input" value={f.address} onChange={up('address')} /></Field>
         <Field label="Contact person" error={errors.contact}><input className="input" value={f.contact} onChange={up('contact')} /></Field>
-        <Field label="Phone"><input className="input" value={f.phone} onChange={up('phone')} /></Field>
+        <Field label="Phone" error={errors.phone}><input className="input" type="tel" inputMode="numeric" maxLength={10} placeholder="10-digit number" value={f.phone || ''} onChange={(e) => setF({ ...f, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} /></Field>
         <Field label="Daily intake limit (items)" error={errors.dailyIntake}><input type="number" min="1" className="input" value={f.dailyIntake} onChange={up('dailyIntake')} /></Field>
         <Field label="People served capacity" error={errors.peopleCapacity}><input type="number" min="1" className="input" value={f.peopleCapacity} onChange={up('peopleCapacity')} /></Field>
         <Field label="Storage"><select className="input" value={f.storage} onChange={up('storage')}>{STORAGE.map((t) => <option key={t}>{t}</option>)}</select></Field>

@@ -233,6 +233,8 @@ export function History({ state, giver, onRepost }) {
 }
 
 /* ---------------- Settings ---------------- */
+const digits10 = (v) => v.replace(/\D/g, '').slice(0, 10);
+const fmt12 = (t) => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 export function Settings({ giver, actions }) {
   const [cfg, setCfg] = useLocal(`rs_settings_${giver.id}`, {
     hours: giver.hours, contact: giver.phone,
@@ -240,6 +242,10 @@ export function Settings({ giver, actions }) {
     notify: { matched: true, onway: true, arrived: true, delivered: true, reward: true, expired: true },
   });
   const [staff, setStaff] = useState({ name: '', phone: '' });
+  const found = String(cfg.hours || '').match(/\d{1,2}:\d{2}/g) || [];
+  const pad = (t) => (t ? t.padStart(5, '0') : '');
+  const hours = [pad(found[0]) || '09:00', pad(found[1]) || '21:00'];
+  const setHours = (a, b) => setCfg({ ...cfg, hours: `${a} – ${b}` });
   const labels = { matched: 'Matched with a receiver', onway: 'Collector on the way', arrived: 'Collector arrived', delivered: 'Delivered', reward: 'Reward credited', expired: 'Listing expired' };
 
   return (
@@ -248,9 +254,17 @@ export function Settings({ giver, actions }) {
       <div className="grid lg:grid-cols-2 gap-4">
         <Card className="p-5 space-y-4">
           <div className="font-display text-lg">Pickup details</div>
-          <div><span className="label">Pickup hours</span><input className="input" value={cfg.hours} onChange={(e) => setCfg({ ...cfg, hours: e.target.value })} /></div>
-          <div><span className="label">Contact phone</span><input className="input" value={cfg.contact} onChange={(e) => setCfg({ ...cfg, contact: e.target.value })} /></div>
-          <Magnetic onClick={() => actions.say('Settings saved.')}>Save</Magnetic>
+          <div>
+            <span className="label">Pickup hours</span>
+            <div className="flex items-center gap-2">
+              <input type="time" className="input flex-1" aria-label="Pickup from" value={hours[0]} onChange={(e) => setHours(e.target.value, hours[1])} />
+              <span className="text-bone-muted">to</span>
+              <input type="time" className="input flex-1" aria-label="Pickup until" value={hours[1]} onChange={(e) => setHours(hours[0], e.target.value)} />
+            </div>
+            <div className="text-xs text-bone-dim mt-1">{fmt12(hours[0])} – {fmt12(hours[1])}</div>
+          </div>
+          <div><span className="label">Contact phone</span><input className="input" type="tel" inputMode="numeric" maxLength={10} placeholder="10-digit number" value={digits10(String(cfg.contact || '').replace(/\D/g, '').slice(-10))} onChange={(e) => setCfg({ ...cfg, contact: digits10(e.target.value) })} /></div>
+          <Magnetic onClick={() => actions.say(/^\d{10}$/.test(String(cfg.contact || '').replace(/\D/g, '').slice(-10)) ? 'Settings saved.' : 'Enter a 10-digit contact phone.')}>Save</Magnetic>
         </Card>
         <Card className="p-5">
           <div className="font-display text-lg mb-2">Notifications</div>
@@ -271,8 +285,8 @@ export function Settings({ giver, actions }) {
         </div>
         <div className="flex flex-wrap gap-2 mt-3">
           <input className="input flex-1 min-w-40" placeholder="Name" value={staff.name} onChange={(e) => setStaff({ ...staff, name: e.target.value })} />
-          <input className="input flex-1 min-w-40" placeholder="Phone" value={staff.phone} onChange={(e) => setStaff({ ...staff, phone: e.target.value })} />
-          <Magnetic variant="ghost" onClick={() => { if (staff.name.trim()) { setCfg({ ...cfg, staff: [...cfg.staff, { id: Date.now(), ...staff }] }); setStaff({ name: '', phone: '' }); } }}>Add staff</Magnetic>
+          <input className="input flex-1 min-w-40" placeholder="10-digit phone" type="tel" inputMode="numeric" maxLength={10} value={staff.phone} onChange={(e) => setStaff({ ...staff, phone: digits10(e.target.value) })} />
+          <Magnetic variant="ghost" onClick={() => { if (!/^\d{10}$/.test(staff.phone)) { actions.say('Enter a 10-digit phone number.'); return; } if (staff.name.trim()) { setCfg({ ...cfg, staff: [...cfg.staff, { id: Date.now(), ...staff }] }); setStaff({ name: '', phone: '' }); } }}>Add staff</Magnetic>
         </div>
       </Card>
     </div>

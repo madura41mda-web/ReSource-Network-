@@ -802,19 +802,21 @@ export function useStore() {
 // ---------- selectors ----------
 export function statsFor(state, { giverId, orgId, collectorId } = {}) {
   const tasks = state.tasks.filter((t) => t.deliveredAt && (!giverId || t.giverId === giverId) && (!orgId || t.orgId === orgId) && (!collectorId || t.collectorId === collectorId));
-  const paid = tasks.filter((t) => ['PAID', 'VERIFIED'].includes(state.listings.find((l) => l.id === t.listingId)?.status));
+  const DONE = ['DELIVERED', 'VERIFIED', 'PAID'];
+  const paid = tasks.filter((t) => DONE.includes(state.listings.find((l) => l.id === t.listingId)?.status));
   const weekAgo = Date.now() - 7 * 86400000;
+  const qty = (t) => Number(t.deliveredQty ?? t.pickedQty ?? 0) || 0;
   const week = paid.filter((t) => t.deliveredAt >= weekAgo);
-  const meals = paid.reduce((a, t) => a + t.deliveredQty, 0);
-  const pickupTimes = paid.map((t) => (t.pickedAt - (state.listings.find((l) => l.id === t.listingId)?.postedAt || t.acceptedAt)) / 60000);
+  const meals = paid.reduce((a, t) => a + qty(t), 0);
+  const pickupTimes = paid.filter((t) => t.pickedAt).map((t) => (t.pickedAt - (state.listings.find((l) => l.id === t.listingId)?.postedAt || t.acceptedAt)) / 60000).filter((m) => Number.isFinite(m) && m >= 0);
   const all = state.listings.filter((l) => !giverId || l.giverId === giverId);
-  const finished = all.filter((l) => ['PAID', 'VERIFIED', 'EXPIRED', 'CANCELLED', 'DISPUTED'].includes(l.status));
-  const ok = finished.filter((l) => ['PAID', 'VERIFIED'].includes(l.status));
+  const finished = all.filter((l) => [...DONE, 'EXPIRED', 'CANCELLED', 'DISPUTED'].includes(l.status));
+  const ok = finished.filter((l) => DONE.includes(l.status));
   const payouts = state.payouts.filter((p) => p.status === 'PAID' && (!giverId || p.giverId === giverId) && (!collectorId || p.collectorId === collectorId));
   return {
     deliveries: paid.length,
     meals,
-    mealsWeek: week.reduce((a, t) => a + t.deliveredQty, 0),
+    mealsWeek: week.reduce((a, t) => a + qty(t), 0),
     weightKg: Math.round(meals * CONFIG.kgPerMeal),
     people: paid.reduce((a, t) => a + (t.peopleServed || 0), 0),
     peopleWeek: week.reduce((a, t) => a + (t.peopleServed || 0), 0),

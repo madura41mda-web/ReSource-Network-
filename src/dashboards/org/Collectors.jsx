@@ -14,10 +14,13 @@ export default function Collectors({ org }) {
   const mine = state.collectors.filter((collector) => collector.orgId === org.id);
   const pending = mine.filter((collector) => !collector.verified);
   const collectors = mine.filter((collector) => collector.verified);
-  const update = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
+  const clean = { phone: (v) => v.replace(/\D/g, '').slice(0, 10), plate: (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) };
+  const update = (key) => (event) => { const v = clean[key] ? clean[key](event.target.value) : event.target.value; setForm((current) => ({ ...current, [key]: v })); };
 
   const submit = () => {
     if (!form.name.trim() || !form.phone.trim()) return setError('Add the person’s name and phone number.');
+    if (!/^\d{10}$/.test(form.phone)) return setError('Phone number must be 10 digits.');
+    if (form.plate && !/^[A-Z0-9]{10}$/.test(form.plate)) return setError('Plate number must be 10 letters and digits, e.g. KA01AB1234.');
     if (!confirmed) return setError('Confirm that this person has agreed to be added.');
     actions.addCollector({ ...form, name: form.name.trim(), phone: form.phone.trim(), orgId: org.id, lat: org.lat, lng: org.lng });
     setForm(EMPTY);
@@ -65,9 +68,9 @@ export default function Collectors({ org }) {
             </div>
             <div className="grid sm:grid-cols-2 gap-4">
               <Field label="Full name"><input className="input" value={form.name} onChange={update('name')} autoComplete="name" /></Field>
-              <Field label="Phone"><input className="input" value={form.phone} onChange={update('phone')} type="tel" autoComplete="tel" /></Field>
+              <Field label="Phone"><input className="input" value={form.phone} onChange={update('phone')} type="tel" inputMode="numeric" maxLength={10} placeholder="10-digit number" autoComplete="tel" /></Field>
               <Field label="Vehicle"><input className="input" value={form.vehicle} onChange={update('vehicle')} placeholder="Bike, auto, van…" /></Field>
-              <Field label="Plate number"><input className="input" value={form.plate} onChange={update('plate')} /></Field>
+              <Field label="Plate number"><input className="input" value={form.plate} onChange={update('plate')} maxLength={10} placeholder="KA01AB1234" /></Field>
             </div>
             <label className="flex items-start gap-2 text-sm text-bone-muted">
               <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-1" />

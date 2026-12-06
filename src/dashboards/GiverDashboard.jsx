@@ -67,7 +67,7 @@ function Overview({ state, now, giver, onPost, goLive }) {
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Stat label="Meals recovered (7d)" value={s.mealsWeek} />
-        <Stat label="Rewards earned" value={s.rewards} prefix="₹" decimals={2} accent="sky" />
+        <Stat label="Deliveries done" value={s.deliveries} accent="sky" hint={`${s.meals} items all time`} />
         <Stat label="Pickup success rate" value={s.successRate} suffix="%" accent="bone" />
         <Stat label="Avg time to pickup" value={s.avgPickupMin} suffix=" min" accent="coral" />
       </div>
@@ -75,7 +75,7 @@ function Overview({ state, now, giver, onPost, goLive }) {
       <div className="grid lg:grid-cols-[1fr_300px] gap-5">
         <div>
           <SectionTitle right={active.length ? <button onClick={goLive} className="text-xs text-pop hover:underline">Open live board</button> : null}>Live strip</SectionTitle>
-          {!active.length && <Card className="p-6"><Empty title="No active listings" body="Post surplus and watch it move from posted to paid." /></Card>}
+          {!active.length && <Card className="p-6"><Empty title="No active listings" body="Post surplus and watch it move from posted to delivered." /></Card>}
           <div className="space-y-3">
             <AnimatePresence initial={false}>
               {active.map((l) => {

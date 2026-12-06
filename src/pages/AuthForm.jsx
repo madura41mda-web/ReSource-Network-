@@ -45,7 +45,8 @@ export default function AuthForm({ role }) {
   const [resending, setResending] = useState(false);
   const [resent, setResent] = useState(false);
   const [geo, setGeo] = useState(null);
-  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const clean = { phone: (v) => v.replace(/\D/g, '').slice(0, 10), plate: (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) };
+  const set = (k) => (e) => { const v = clean[k] ? clean[k](e.target.value) : e.target.value; setF((x) => ({ ...x, [k]: v })); };
   const toggle = (k, v) => setF((x) => ({ ...x, [k]: x[k].includes(v) ? x[k].filter((i) => i !== v) : [...x[k], v] }));
   const demo = DEMO_LOGINS[role];
 
@@ -74,6 +75,9 @@ export default function AuthForm({ role }) {
       if ((f.password || '').length < 8) er.password = 'At least 8 characters.';
       if (f.confirm !== f.password) er.confirm = 'Passwords do not match.';
       Object.entries(cfg.required).forEach(([k, label]) => { if (!String(f[k] || '').trim()) er[k] = `${label} is required.`; });
+      if (f.phone && !/^\d{10}$/.test(f.phone)) er.phone = 'Enter a 10-digit phone number.';
+      if (role === 'collector' && f.plate && !/^[A-Z0-9]{10}$/.test(f.plate)) er.plate = 'Plate number must be 10 letters and digits, e.g. KA01AB1234.';
+      if (!er.name && f.name.trim().length < 2) er.name = 'Enter at least 2 characters.';
       if (role === 'org') {
         if (!f.categories.length) er.categories = 'Pick at least one category.';
         if (!(Number(f.dailyIntake) > 0)) er.dailyIntake = 'Enter a number above zero.';
@@ -133,8 +137,8 @@ export default function AuthForm({ role }) {
             {txt('name', cfg.required.name, { name: 'name', autoComplete: 'organization' })}
             {sel('type', role === 'collector' ? 'Vehicle' : 'Type', cfg.types)}
             {role === 'org' && txt('contact', 'Contact person')}
-            {txt('phone', role === 'giver' ? 'Contact phone' : 'Phone', { type: 'tel' })}
-            {role === 'collector' && txt('plate', 'Plate number')}
+            {txt('phone', role === 'giver' ? 'Contact phone' : 'Phone', { type: 'tel', inputMode: 'numeric', maxLength: 10, placeholder: '10-digit number' })}
+            {role === 'collector' && txt('plate', 'Plate number', { maxLength: 10, placeholder: 'KA01AB1234', autoCapitalize: 'characters' })}
             {role === 'collector' && (
               <div className="sm:col-span-2">
                 <Field label="Organisation you collect for" error={err.orgId}>
