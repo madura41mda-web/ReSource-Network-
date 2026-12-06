@@ -558,7 +558,7 @@ export function StoreProvider({ children }) {
         const otp = makeOtp();
         cloudRun(() => updateCloudTask(taskId, {
           otp1_hash: hashOtp(otp, taskId), otp1_code: otp,
-          otp1_expires_at: new Date(Date.now() + 10 * 60000).toISOString(), arrived_pickup_at: new Date().toISOString(),
+          otp1_expires_at: new Date(Date.now() + 2 * 60 * 60000).toISOString(), arrived_pickup_at: new Date().toISOString(),
         }));
         return;
       }
@@ -566,7 +566,7 @@ export function StoreProvider({ children }) {
         const t = byId(s.tasks, taskId); if (!t || t.arrivedPickupAt) return;
         const otp = makeOtp();
         t.otp1Shown = otp; t.otp1Hash = hashOtp(otp, t.id); t.arrivedPickupAt = Date.now();
-        t.otp1ExpiresAt = Date.now() + 10 * 60000;
+        t.otp1ExpiresAt = Date.now() + 2 * 60 * 60000;
         notify(s, t.giverId, 'arrived', 'Collector arrived', 'Share the OTP shown on your board.', t.listingId);
       });
     },
@@ -616,7 +616,7 @@ export function StoreProvider({ children }) {
         const otp = makeOtp();
         cloudRun(() => updateCloudTask(taskId, {
           otp2_hash: hashOtp(otp, taskId), otp2_code: otp,
-          otp2_expires_at: new Date(Date.now() + 10 * 60000).toISOString(), arrived_drop_at: new Date().toISOString(),
+          otp2_expires_at: new Date(Date.now() + 2 * 60 * 60000).toISOString(), arrived_drop_at: new Date().toISOString(),
         }));
         return;
       }
@@ -624,7 +624,7 @@ export function StoreProvider({ children }) {
         const t = byId(s.tasks, taskId); if (!t || t.arrivedDropAt || !t.pickedAt) return;
         const otp = makeOtp();
         t.otp2Shown = otp; t.otp2Hash = hashOtp(otp, t.id); t.arrivedDropAt = Date.now();
-        t.otp2ExpiresAt = Date.now() + 10 * 60000;
+        t.otp2ExpiresAt = Date.now() + 2 * 60 * 60000;
         notify(s, t.orgId, 'arrived', 'Collector arrived', 'Enter the OTP from the collector to receive.', t.listingId);
       });
     },

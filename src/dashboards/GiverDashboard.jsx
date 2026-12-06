@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { statsFor, useStore } from '../store/store';
 import { Card, Countdown, Empty, EventFeed, Magnetic, SectionTitle, Stat, StatusBadge, StatusTimeline, ago, cx } from '../ui';
-import { useAuth, useSessionActor } from '../auth/AuthContext';
+import { isEmbed, useAuth, useSessionActor } from '../auth/AuthContext';
 import PostForm from './giver/PostForm';
 import LiveBoard from './giver/LiveBoard';
 import { History, Impact, Rewards, Settings } from './giver/Reports';
@@ -111,7 +111,8 @@ export default function GiverDashboard({ actorId = 'g1' }) {
   const { state, now, actions } = useStore();
   const sessionId = useSessionActor('giver');
   const { signOut, session } = useAuth();
-  const cloudSession = session?.provider === 'supabase';
+  // Demo panels (?embed=1) always use the local demo data, even when signed in.
+  const cloudSession = !isEmbed() && session?.provider === 'supabase';
   const [actor, setActor] = useState(actorId);
   const [tab, setTab] = useState('overview');
   const [prefill, setPrefill] = useState(null);

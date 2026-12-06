@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Bell } from 'lucide-react';
-import { useAuth, useSessionActor } from '../auth/AuthContext';
+import { isEmbed, useAuth, useSessionActor } from '../auth/AuthContext';
 import { useStore } from '../store/store';
 import { Card, Empty, Magnetic, ago, cx } from '../ui';
 import { buildOrgData } from './org/data';
@@ -50,7 +50,8 @@ export default function OrgDashboard({ actorId = 'o1' }) {
   const { state, actions } = useStore();
   const sessionId = useSessionActor('org');
   const { signOut, session } = useAuth();
-  const cloudSession = session?.provider === 'supabase';
+  // Demo panels (?embed=1) always use the local demo data, even when signed in.
+  const cloudSession = !isEmbed() && session?.provider === 'supabase';
   const [actorSel, setActor] = useState(actorId);
   const actor = sessionId || (cloudSession ? null : actorSel);
   const [tab, setTab] = useState('overview');

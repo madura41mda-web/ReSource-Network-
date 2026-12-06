@@ -322,11 +322,23 @@ export async function addCloudProof(taskId, proof) {
   if (error) throw new Error(`proofs: ${error.message}`);
 }
 
+export const OTP_TTL_MS = 2 * 60 * 60000; // codes stay valid for 2 hours
+
+// An expired code is replaced with a fresh one, so the task never gets stuck.
+async function reissueOtp(taskId, n, label) {
+  const otp = String(Math.floor(1000 + Math.random() * 9000));
+  await updateCloudTask(taskId, {
+    [`otp${n}_hash`]: hashOtp(otp, taskId), [`otp${n}_code`]: otp,
+    [`otp${n}_expires_at`]: new Date(Date.now() + OTP_TTL_MS).toISOString(),
+  });
+  throw new Error(`${label} code had expired. A new code is now on screen, enter it again.`);
+}
+
 export async function verifyCloudPickup(taskId, otp, photo, quantity) {
   const task = await readOne('tasks', 'id', taskId);
   if (!task) throw new Error('Task not found.');
   if (!task.otp1_hash) throw new Error('The pickup code has not been issued yet.');
-  if (task.otp1_expires_at && Date.now() > new Date(task.otp1_expires_at).getTime()) throw new Error('Pickup code expired.');
+  if (task.otp1_expires_at && Date.now() > new Date(task.otp1_expires_at).getTime()) await reissueOtp(taskId, 1, 'Pickup');
   if (hashOtp(String(otp).trim(), taskId) !== task.otp1_hash) throw new Error('Wrong pickup code.');
   if (!photo) throw new Error('A pickup photo is required.');
   const q = Number(quantity);
@@ -339,7 +351,7 @@ export async function verifyCloudDelivery(taskId, otp, { qty, people, photo, not
   const task = await readOne('tasks', 'id', taskId);
   if (!task) throw new Error('Task not found.');
   if (!task.otp2_hash) throw new Error('The delivery code has not been issued yet.');
-  if (task.otp2_expires_at && Date.now() > new Date(task.otp2_expires_at).getTime()) throw new Error('Delivery code expired.');
+  if (task.otp2_expires_at && Date.now() > new Date(task.otp2_expires_at).getTime()) await reissueOtp(taskId, 2, 'Delivery');
   if (hashOtp(String(otp).trim(), taskId) !== task.otp2_hash) throw new Error('Wrong delivery code.');
   const q = Number(qty);
   if (!(q >= 0)) throw new Error('Enter the received quantity.');
