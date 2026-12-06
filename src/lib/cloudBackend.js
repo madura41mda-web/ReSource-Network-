@@ -246,8 +246,8 @@ async function createCollectorOffer(listingId, orgId) {
     supabase.from('collectors').select('*').eq('org_id', orgId).then(({ data }) => data || []), read('tasks'),
   ]);
   if (!listingRow || !orgRow) return false;
-  // Prefer the organisation's own online collectors; otherwise any online collector (self sign-ups).
-  const pool = ownRows.some((c) => c.online) ? ownRows : publicRows;
+  // Only collectors this organisation added or approved get its pickups (rankCollectors skips unapproved ones).
+  const pool = ownRows;
   const { data: tried } = await supabase.from('offers').select('target_id').eq('listing_id', listingId).eq('kind', 'collector').in('status', ['declined', 'expired', 'pending']);
   const ranked = rankCollectors(mapListing(listingRow), pool.map(mapCollector), mapOrg(orgRow), taskRows.map(mapTask).filter((task) => !task.deliveredAt && !task.cancelled).map((task) => task.collectorId), (tried || []).map((o) => o.target_id));
   const top = ranked[0];
@@ -286,6 +286,18 @@ export async function cancelCloudListing(listingId) {
   const { error } = await supabase.from('listings').update({ status: 'CANCELLED' }).eq('id', listingId);
   if (error) throw new Error(`listings: ${error.message}`);
   await supabase.from('offers').update({ status: 'expired' }).eq('listing_id', listingId).eq('status', 'pending');
+}
+
+// Organisations a collector can ask to join (readable before login).
+export async function listSignupOrgs() {
+  const { data, error } = await supabase.rpc('list_orgs_for_signup');
+  if (error) throw new Error(error.message);
+  return (data || []).map((o) => ({ id: o.id, name: o.name, area: o.area }));
+}
+
+export async function reviewCloudCollector(collectorId, approve) {
+  const { error } = await supabase.rpc('review_collector', { p_collector_id: collectorId, p_approve: approve });
+  if (error) throw new Error(error.message);
 }
 
 export async function setCloudCollectorOnline(collectorId, online) {

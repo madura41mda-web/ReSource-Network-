@@ -61,7 +61,8 @@ export default function OrgDashboard({ actorId = 'o1' }) {
   const myCollectorIds = new Set(state.collectors.filter((c) => c.orgId === actor).map((c) => c.id));
   const badge = {
     receive: d.receivable.length,
-    collectors: state.offers.filter((o) => o.kind === 'collector' && o.status === 'pending' && myCollectorIds.has(o.targetId)).length
+    collectors: state.collectors.filter((c) => c.orgId === actor && !c.verified).length
+      + state.offers.filter((o) => o.kind === 'collector' && o.status === 'pending' && myCollectorIds.has(o.targetId)).length
       + state.tasks.filter((t) => myCollectorIds.has(t.collectorId) && !t.deliveredAt && !t.cancelled && !t.pickedAt).length,
   };
 

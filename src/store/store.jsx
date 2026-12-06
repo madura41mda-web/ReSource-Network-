@@ -12,6 +12,7 @@ import {
   removeCloudDemand,
   respondToCloudOffer,
   retryCloudListing,
+  reviewCloudCollector,
   cancelCloudListing,
   setCloudCollectorOnline,
   subscribeToCloud,
@@ -35,7 +36,7 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const s = JSON.parse(raw);
-      if (s.version === 1) return s;
+      if (s.version === 1 && !s.cloudUserId) return s;
     }
   } catch { /* fall through to seed */ }
   return buildSeed();
@@ -754,8 +755,18 @@ export function StoreProvider({ children }) {
     registerCollector(data) {
       return run((s) => {
         const id = nid(s, 'c');
-        s.collectors.push({ id, name: data.name, vehicle: data.vehicle, plate: data.plate, phone: data.phone, lat: data.lat, lng: data.lng, online: false, rating: 0, verified: true, trust: 70, completed: 0 });
+        const org = byId(s.orgs, data.orgId);
+        s.collectors.push({ id, orgId: data.orgId, name: data.name, vehicle: data.vehicle, plate: data.plate, phone: data.phone, lat: org?.lat ?? data.lat, lng: org?.lng ?? data.lng, online: false, rating: 0, verified: false, trust: 70, completed: 0 });
+        if (org) notify(s, org.id, 'collector', 'Collector wants to join', `${data.name} asked to collect for you. Review in the Collectors tab.`);
         return id;
+      });
+    },
+    reviewCollector(collectorId, approve) {
+      if (cloudMode) { cloudRun(() => reviewCloudCollector(collectorId, approve)); return; }
+      run((s) => {
+        const c = byId(s.collectors, collectorId); if (!c) return;
+        if (approve) { c.verified = true; notify(s, c.id, 'approved', 'You are approved', 'Your organisation confirmed you. Go online to get pickups.'); }
+        else { c.orgId = null; c.verified = false; c.online = false; notify(s, c.id, 'rejected', 'Request declined', 'The organisation did not confirm you.'); }
       });
     },
     registerOrg(data) {

@@ -450,6 +450,21 @@ export default function CollectorView({ actorId = 'c1' }) {
   if (!collector) {
     return <div className="grid place-items-center py-40 text-bone-muted font-mono text-sm">Loading your collector profile…</div>;
   }
+  if (sessionId && !collector.verified) {
+    const org = byId(state.orgs, collector.orgId);
+    return (
+      <div className="max-w-md mx-auto px-4 pt-28 pb-16">
+        <Card className="p-6 space-y-3 text-center">
+          <div className="label">Collector access</div>
+          <h1 className="font-display text-3xl">{org ? 'Waiting for approval' : 'Request declined'}</h1>
+          <p className="text-sm text-bone-muted">{org
+            ? `${org.name} needs to confirm you before you can take pickups. This page updates by itself once they approve.`
+            : 'The organisation did not confirm you. Contact them, or sign up again and pick another organisation.'}</p>
+          <button type="button" onClick={signOut} className="btn-ghost px-4 py-2 rounded-full text-sm">Sign out</button>
+        </Card>
+      </div>
+    );
+  }
   return (
     <div className="min-h-screen py-6 px-3 flex flex-col items-center gap-5 max-sm:py-0 max-sm:px-0">
       {sessionId ? (

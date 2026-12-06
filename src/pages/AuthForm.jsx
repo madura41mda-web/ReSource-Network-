@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { useAuth, DEMO_LOGINS } from '../auth/AuthContext';
 import { useStore } from '../store/store';
+import { listSignupOrgs } from '../lib/cloudBackend';
 import { Field, Magnetic, cx } from '../ui';
 
 const AREAS = {
@@ -27,7 +28,7 @@ const CFG = {
   collector: {
     title: 'Collector', blurb: 'Drivers and volunteers who pick up surplus and deliver it.', dest: '/collector',
     types: ['Bike', 'Scooter', 'Auto', 'Car', 'Van'], other: { to: '/login/giver', text: 'Are you a giver? Log in here' },
-    required: { name: 'Full name', phone: 'Phone', plate: 'Plate number' },
+    required: { name: 'Full name', phone: 'Phone', plate: 'Plate number', orgId: 'Organisation' },
   },
 };
 
@@ -35,7 +36,8 @@ export default function AuthForm({ role }) {
   const cfg = CFG[role];
   const nav = useNavigate();
   const { signIn, signUp, emailTaken, resendConfirmation, authError, cloudEnabled } = useAuth();
-  const { actions } = useStore();
+  const { state, actions } = useStore();
+  const [orgOptions, setOrgOptions] = useState([]);
   const [mode, setMode] = useState('in');
   const [f, setF] = useState({ type: cfg.types[0], area: 'Indiranagar', categories: ['cooked'], avoidAllergens: [], vegOnly: false, dailyIntake: 100, peopleCapacity: 50, storage: 'Dry', email: '', password: '', confirm: '' });
   const [err, setErr] = useState({});
@@ -46,6 +48,13 @@ export default function AuthForm({ role }) {
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const toggle = (k, v) => setF((x) => ({ ...x, [k]: x[k].includes(v) ? x[k].filter((i) => i !== v) : [...x[k], v] }));
   const demo = DEMO_LOGINS[role];
+
+  // Collectors ask to join one organisation; that organisation confirms them.
+  useEffect(() => {
+    if (role !== 'collector' || mode !== 'up') return;
+    if (!cloudEnabled) { setOrgOptions(state.orgs.map((o) => ({ id: o.id, name: o.name, area: o.area }))); return; }
+    listSignupOrgs().then(setOrgOptions).catch(() => setOrgOptions([]));
+  }, [role, mode, cloudEnabled, state.orgs]);
 
   const locate = () => {
     if (!navigator.geolocation) return setGeo('Location not available.');
@@ -84,6 +93,7 @@ export default function AuthForm({ role }) {
         const id = cloudEnabled ? undefined : register(data);
         const created = await signUp(role, { ...data, email: f.email, password: f.password, id });
         if (created?.pendingConfirmation) {
+          if (role === 'collector') { setErr({ form: 'Request sent. Confirm your email, then sign in. Your organisation must also approve you.' }); setMode('in'); return; }
           setErr({ form: 'Account created. Check your email to confirm it, then sign in.' });
           setMode('in');
           return;
@@ -125,6 +135,17 @@ export default function AuthForm({ role }) {
             {role === 'org' && txt('contact', 'Contact person')}
             {txt('phone', role === 'giver' ? 'Contact phone' : 'Phone', { type: 'tel' })}
             {role === 'collector' && txt('plate', 'Plate number')}
+            {role === 'collector' && (
+              <div className="sm:col-span-2">
+                <Field label="Organisation you collect for" error={err.orgId}>
+                  <select className="input" value={f.orgId || ''} onChange={set('orgId')}>
+                    <option value="">Choose an organisation</option>
+                    {orgOptions.map((o) => <option key={o.id} value={o.id}>{o.name}{o.area ? ` · ${o.area}` : ''}</option>)}
+                  </select>
+                </Field>
+                <p className="text-xs text-bone-dim mt-1">The organisation must confirm you before you can take pickups.</p>
+              </div>
+            )}
           </div>
         )}
         <div className="grid sm:grid-cols-2 gap-4">

@@ -11,7 +11,9 @@ export default function Collectors({ org }) {
   const [form, setForm] = useState(EMPTY);
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState('');
-  const collectors = state.collectors.filter((collector) => collector.orgId === org.id);
+  const mine = state.collectors.filter((collector) => collector.orgId === org.id);
+  const pending = mine.filter((collector) => !collector.verified);
+  const collectors = mine.filter((collector) => collector.verified);
   const update = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
 
   const submit = () => {
@@ -31,6 +33,27 @@ export default function Collectors({ org }) {
         <SectionTitle>Collectors</SectionTitle>
         {!adding && <Magnetic onClick={() => setAdding(true)}>Add collector</Magnetic>}
       </div>
+
+      {pending.length > 0 && (
+        <Card className="p-6 border-pop/40">
+          <div className="label">Waiting for your approval</div>
+          <p className="text-sm text-bone-muted mb-4">These people signed up as collectors for your organisation. Only approved collectors get your pickups.</p>
+          <div className="space-y-3">
+            {pending.map((c) => (
+              <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-ink-800/60 border border-bone/10">
+                <div>
+                  <div className="font-display text-lg">{c.name}</div>
+                  <div className="text-sm text-bone-muted">{c.vehicle || 'Vehicle not set'} · {c.plate || 'Plate not set'} · {c.phone}</div>
+                </div>
+                <div className="flex gap-2">
+                  <Magnetic className="!py-1.5 !text-xs" onClick={() => { actions.reviewCollector(c.id, true); actions.say(`${c.name} approved.`); }}>Approve</Magnetic>
+                  <Magnetic variant="ghost" className="!py-1.5 !text-xs" onClick={() => actions.reviewCollector(c.id, false)}>Decline</Magnetic>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       <Card className="p-6">
         {adding ? (
