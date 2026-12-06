@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { useAuth } from '../../auth/AuthContext';
+import { useAuth, homeFor } from '../../auth/AuthContext';
 import { useStore } from '../../store/store';
 
 const PUBLIC_LINKS = [{ to: '/demo', label: 'Live demo' }];
@@ -47,7 +47,7 @@ export default function Navbar() {
             </div>
             {session ? (
               <>
-                <Link to={session.role === 'giver' ? '/giver' : '/org'} className="hidden sm:block px-3 py-1.5 text-sm text-pop">My dashboard</Link>
+                <Link to={homeFor(session.role)} className="hidden sm:block px-3 py-1.5 text-sm text-pop">My dashboard</Link>
                 <button type="button" onClick={signOut} className="btn-ghost px-4 py-1.5 rounded-full text-sm">Log out</button>
               </>
             ) : <Link to="/login" className="btn-pop px-4 py-1.5 rounded-full text-sm font-semibold">Log in</Link>}

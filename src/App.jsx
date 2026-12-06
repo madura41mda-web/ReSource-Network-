@@ -1,7 +1,8 @@
 import React, { Suspense, lazy } from 'react';
-import { AuthProvider, useAuth, isEmbed } from './auth/AuthContext';
+import { AuthProvider, useAuth, isEmbed, homeFor } from './auth/AuthContext';
 import GiverLogin from './pages/GiverLogin';
 import OrgLogin from './pages/OrgLogin';
+import CollectorLogin from './pages/CollectorLogin';
 import LoginChooser from './pages/LoginChooser';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { MotionConfig, motion } from 'motion/react';
@@ -58,14 +59,12 @@ const Admin = dashboard('AdminView', 'Admin');
 function RequireAuth({ role, children }) {
   const { session } = useAuth();
   if (isEmbed() || (session && session.role === role)) return children;
-  if (session) return <Navigate to={session.role === 'giver' ? '/giver' : '/org'} replace />;
+  if (session) return <Navigate to={homeFor(session.role)} replace />;
   return <Navigate to={`/login/${role}`} replace />;
 }
 
 function CollectorRoute() {
-  const { session } = useAuth();
-  if (!isEmbed() && session) return <Navigate to={session.role === 'org' ? '/org' : '/giver'} replace />;
-  return <Collector />;
+  return <RequireAuth role="collector"><Collector /></RequireAuth>;
 }
 
 function AnimatedRoutes() {
@@ -78,6 +77,7 @@ function AnimatedRoutes() {
           <Route path="/login" element={<LoginChooser />} />
           <Route path="/login/giver" element={<GiverLogin />} />
           <Route path="/login/org" element={<OrgLogin />} />
+          <Route path="/login/collector" element={<CollectorLogin />} />
           <Route path="/giver" element={<RequireAuth role="giver"><Giver /></RequireAuth>} />
           <Route path="/org" element={<RequireAuth role="org"><Org /></RequireAuth>} />
           <Route path="/collector" element={<CollectorRoute />} />

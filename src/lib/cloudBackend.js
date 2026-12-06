@@ -246,7 +246,8 @@ async function createCollectorOffer(listingId, orgId) {
     supabase.from('collectors').select('*').eq('org_id', orgId).then(({ data }) => data || []), read('tasks'),
   ]);
   if (!listingRow || !orgRow) return false;
-  const pool = ownRows.length ? ownRows : publicRows;
+  // Prefer the organisation's own online collectors; otherwise any online collector (self sign-ups).
+  const pool = ownRows.some((c) => c.online) ? ownRows : publicRows;
   const { data: tried } = await supabase.from('offers').select('target_id').eq('listing_id', listingId).eq('kind', 'collector').in('status', ['declined', 'expired', 'pending']);
   const ranked = rankCollectors(mapListing(listingRow), pool.map(mapCollector), mapOrg(orgRow), taskRows.map(mapTask).filter((task) => !task.deliveredAt && !task.cancelled).map((task) => task.collectorId), (tried || []).map((o) => o.target_id));
   const top = ranked[0];

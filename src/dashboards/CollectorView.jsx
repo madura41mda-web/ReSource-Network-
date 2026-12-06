@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useStore, statsFor } from '../store/store.jsx';
+import { useAuth, useSessionActor } from '../auth/AuthContext';
 import { CONFIG, computeCommission, etaMinutes, quantityMismatch } from '../store/engine.js';
 import {
   Card, Magnetic, Counter, StatusBadge, Tag, Countdown, OtpDisplay, PhotoInput, Empty, cx, inr, clock, ago,
@@ -439,13 +440,24 @@ const TABS = [{ id: 'tasks', label: 'Tasks' }, { id: 'earn', label: 'Earnings' }
 
 export default function CollectorView({ actorId = 'c1' }) {
   const { state, now, actions } = useStore();
-  const [actor, setActor] = useState(actorId);
+  const sessionId = useSessionActor('collector');
+  const { signOut } = useAuth();
+  const [actorSel, setActor] = useState(actorId);
+  const actor = sessionId || actorSel;
   const [tab, setTab] = useState('tasks');
   const [dismissed, setDismissed] = useState([]);
-  const collector = byId(state.collectors, actor) || state.collectors[0];
-  if (!collector) return null;
+  const collector = byId(state.collectors, actor) || (sessionId ? null : state.collectors[0]);
+  if (!collector) {
+    return <div className="grid place-items-center py-40 text-bone-muted font-mono text-sm">Loading your collector profile…</div>;
+  }
   return (
     <div className="min-h-screen py-6 px-3 flex flex-col items-center gap-5 max-sm:py-0 max-sm:px-0">
+      {sessionId ? (
+        <div className="flex items-center gap-3 max-sm:hidden">
+          <span className="text-sm font-semibold">{collector.name}</span>
+          <button type="button" onClick={signOut} className="btn-ghost px-4 py-1.5 rounded-full text-sm">Sign out</button>
+        </div>
+      ) : (
       <div className="flex flex-wrap items-center justify-center gap-2 max-sm:hidden">
         <span className="text-xs text-bone-dim mr-1">Demo as</span>
         {state.collectors.map((c) => (
@@ -455,6 +467,7 @@ export default function CollectorView({ actorId = 'c1' }) {
           </button>
         ))}
       </div>
+      )}
 
       <div className="w-full max-w-[400px] rounded-[38px] border-2 border-bone/15 bg-ink-800 overflow-hidden shadow-[0_0_90px_-25px_rgba(200,255,46,.3)] max-sm:rounded-none max-sm:border-0 max-sm:max-w-none flex flex-col min-h-[760px] max-sm:min-h-screen relative">
         <div className="mx-auto mt-2 h-1.5 w-20 rounded-full bg-bone/15 max-sm:hidden" />

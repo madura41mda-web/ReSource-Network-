@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../../store/store';
-import { useAuth } from '../../auth/AuthContext';
+import { useAuth, homeFor } from '../../auth/AuthContext';
 
 export default function Footer() {
   const { actions } = useStore();
@@ -21,7 +21,7 @@ export default function Footer() {
         </div>
         <div className="text-sm space-y-2">
           <div className="label">Workspaces</div>
-          {(session ? [[session.role === 'giver' ? '/giver' : '/org', 'My dashboard']] : [['/login/giver', 'Giver log in'], ['/login/org', 'Organisation log in']]).map(([to, l]) => (
+          {(session ? [[homeFor(session.role), 'My dashboard']] : [['/login/giver', 'Giver log in'], ['/login/org', 'Organisation log in'], ['/login/collector', 'Collector log in']]).map(([to, l]) => (
             <Link key={to} to={to} className="block text-bone-muted hover:text-pop transition-colors">{l}</Link>
           ))}
         </div>

@@ -22,15 +22,15 @@ export const STATUS_LABEL = {
   ESCALATED: 'Escalated',
   PICKED_UP: 'Picked up',
   DELIVERED: 'Delivered',
-  VERIFIED: 'Verified',
-  PAID: 'Paid',
+  VERIFIED: 'Done',
+  PAID: 'Done',
   EXPIRED: 'Expired',
   CANCELLED: 'Cancelled',
   DISPUTED: 'Disputed',
 };
 
 // Order used by status timelines.
-export const TIMELINE = ['POSTED', 'MATCHED', 'ACCEPTED', 'PICKED_UP', 'DELIVERED', 'PAID'];
+export const TIMELINE = ['POSTED', 'MATCHED', 'ACCEPTED', 'PICKED_UP', 'DELIVERED'];
 
 export const CATEGORIES = {
   cooked: { label: 'Cooked food', food: true, unit: 'meals' },

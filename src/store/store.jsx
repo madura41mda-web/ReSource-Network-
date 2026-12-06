@@ -751,6 +751,13 @@ export function StoreProvider({ children }) {
         return id;
       });
     },
+    registerCollector(data) {
+      return run((s) => {
+        const id = nid(s, 'c');
+        s.collectors.push({ id, name: data.name, vehicle: data.vehicle, plate: data.plate, phone: data.phone, lat: data.lat, lng: data.lng, online: false, rating: 0, verified: true, trust: 70, completed: 0 });
+        return id;
+      });
+    },
     registerOrg(data) {
       return run((s) => {
         const id = nid(s, 'o');

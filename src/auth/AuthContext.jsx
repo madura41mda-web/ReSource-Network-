@@ -24,8 +24,9 @@ const DEMO = [
   { role: 'org', id: 'o1', email: 'asha@demo.in' },
   { role: 'org', id: 'o2', email: 'hearts@demo.in' },
   { role: 'org', id: 'o3', email: 'annapurna@demo.in' },
+  { role: 'collector', id: 'c1', email: 'raghu@demo.in' },
 ];
-export const DEMO_LOGINS = { giver: { email: 'spice@demo.in', password: 'demo1234' }, org: { email: 'asha@demo.in', password: 'demo1234' } };
+export const DEMO_LOGINS = { giver: { email: 'spice@demo.in', password: 'demo1234' }, org: { email: 'asha@demo.in', password: 'demo1234' }, collector: { email: 'raghu@demo.in', password: 'demo1234' } };
 
 async function ensureDemo() {
   const accounts = readJson(ACCOUNTS_KEY, []);
@@ -187,6 +188,9 @@ export function useAuth() {
   if (!v) throw new Error('useAuth outside AuthProvider');
   return v;
 }
+
+// Dashboard path for each signed-in role.
+export const homeFor = (role) => (role === 'giver' ? '/giver' : role === 'collector' ? '/collector' : '/org');
 
 export const isEmbed = () => new URLSearchParams(window.location.search).get('embed') === '1';
 

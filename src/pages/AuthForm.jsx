@@ -24,6 +24,11 @@ const CFG = {
     types: ['Shelter', 'Orphanage', 'Donation centre', 'Other'], other: { to: '/login/giver', text: 'Are you a giver? Log in here' },
     required: { name: 'Organisation name', contact: 'Contact person', phone: 'Phone', address: 'Address' },
   },
+  collector: {
+    title: 'Collector', blurb: 'Drivers and volunteers who pick up surplus and deliver it.', dest: '/collector',
+    types: ['Bike', 'Scooter', 'Auto', 'Car', 'Van'], other: { to: '/login/giver', text: 'Are you a giver? Log in here' },
+    required: { name: 'Full name', phone: 'Phone', plate: 'Plate number' },
+  },
 };
 
 export default function AuthForm({ role }) {
@@ -74,8 +79,9 @@ export default function AuthForm({ role }) {
       else {
         if (await emailTaken(role, f.email)) { setErr({ email: 'An account with this email already exists.' }); return; }
         const [lat, lng] = typeof geo === 'object' && geo ? [geo.lat, geo.lng] : AREAS[f.area];
-        const data = { ...f, name: f.name.trim(), lat, lng };
-        const id = cloudEnabled ? undefined : role === 'giver' ? actions.registerGiver(data) : actions.registerOrg(data);
+        const data = { ...f, name: f.name.trim(), lat, lng, ...(role === 'collector' ? { vehicle: f.type } : {}) };
+        const register = { giver: actions.registerGiver, org: actions.registerOrg, collector: actions.registerCollector }[role];
+        const id = cloudEnabled ? undefined : register(data);
         const created = await signUp(role, { ...data, email: f.email, password: f.password, id });
         if (created?.pendingConfirmation) {
           setErr({ form: 'Account created. Check your email to confirm it, then sign in.' });
@@ -115,9 +121,10 @@ export default function AuthForm({ role }) {
         {mode === 'up' && (
           <div className="grid sm:grid-cols-2 gap-4">
             {txt('name', cfg.required.name, { name: 'name', autoComplete: 'organization' })}
-            {sel('type', 'Type', cfg.types)}
+            {sel('type', role === 'collector' ? 'Vehicle' : 'Type', cfg.types)}
             {role === 'org' && txt('contact', 'Contact person')}
-            {txt('phone', role === 'org' ? 'Phone' : 'Contact phone', { type: 'tel' })}
+            {txt('phone', role === 'giver' ? 'Contact phone' : 'Phone', { type: 'tel' })}
+            {role === 'collector' && txt('plate', 'Plate number')}
           </div>
         )}
         <div className="grid sm:grid-cols-2 gap-4">
@@ -129,7 +136,7 @@ export default function AuthForm({ role }) {
         {mode === 'up' && (
           <>
             <div className="grid sm:grid-cols-2 gap-4">
-              <div className="sm:col-span-2">{txt('address', 'Address')}</div>
+              {role !== 'collector' && <div className="sm:col-span-2">{txt('address', 'Address')}</div>}
               {sel('area', 'Area', Object.keys(AREAS))}
             </div>
             <div className="flex items-center gap-3 text-sm">

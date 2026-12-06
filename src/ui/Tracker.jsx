@@ -1,11 +1,12 @@
 // Delivery tracker: icon nodes on a rail, progress fill, pulsing current step.
 import React from 'react';
 import { motion } from 'motion/react';
-import { Check, ClipboardList, Handshake, ThumbsUp, PackageCheck, Truck, Wallet, OctagonAlert } from 'lucide-react';
+import { Check, CircleCheck, ClipboardList, Handshake, ThumbsUp, PackageCheck, Truck, OctagonAlert } from 'lucide-react';
 import { STATUS_LABEL, TIMELINE } from '../store/engine';
 
-const ICONS = { POSTED: ClipboardList, MATCHED: Handshake, ACCEPTED: ThumbsUp, PICKED_UP: Truck, DELIVERED: PackageCheck, PAID: Wallet };
-const MAP = { ESCALATED: 'MATCHED', VERIFIED: 'DELIVERED' };
+const ICONS = { POSTED: ClipboardList, MATCHED: Handshake, ACCEPTED: ThumbsUp, PICKED_UP: Truck, DELIVERED: PackageCheck };
+const MAP = { ESCALATED: 'MATCHED', VERIFIED: 'DELIVERED', PAID: 'DELIVERED' };
+const COMPLETE = ['DELIVERED', 'VERIFIED', 'PAID'];
 const DEAD = ['EXPIRED', 'CANCELLED', 'DISPUTED'];
 const join = (...a) => a.filter(Boolean).join(' ');
 
@@ -29,7 +30,7 @@ export default function Tracker({ status, compact = false, times = {} }) {
           {TIMELINE.map((s, i) => {
             const done = !dead && idx >= 0 && i < idx;
             const current = !dead && i === idx;
-            const finished = current && status === 'PAID';
+            const finished = current && COMPLETE.includes(status);
             const Icon = ICONS[s];
             const warn = current && status === 'ESCALATED';
             return (
@@ -57,6 +58,11 @@ export default function Tracker({ status, compact = false, times = {} }) {
           })}
         </div>
       </div>
+      {COMPLETE.includes(status) && (
+        <div className="mt-3 flex items-center gap-2 text-xs text-pop bg-pop/10 rounded-lg px-3 py-1.5">
+          <CircleCheck size={14} /> Delivery done
+        </div>
+      )}
       {dead && (
         <div className="mt-3 flex items-center gap-2 text-xs text-coral bg-coral/10 rounded-lg px-3 py-1.5">
           <OctagonAlert size={14} /> {STATUS_LABEL[status]}
