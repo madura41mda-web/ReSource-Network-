@@ -424,6 +424,16 @@ function ProfileTab({ collector, state }) {
   );
 }
 
+// Task panel for one collector, used inside the organisation's Collectors tab
+// (organisation-managed collectors have no login of their own).
+export function CollectorTasks({ collectorId }) {
+  const { state, now, actions } = useStore();
+  const [dismissed, setDismissed] = useState([]);
+  const collector = byId(state.collectors, collectorId);
+  if (!collector) return null;
+  return <TasksTab collector={collector} state={state} now={now} actions={actions} dismissed={dismissed} dismiss={(id) => setDismissed((d) => [...d, id])} />;
+}
+
 // ---------- shell ----------
 const TABS = [{ id: 'tasks', label: 'Tasks' }, { id: 'earn', label: 'Earnings' }, { id: 'me', label: 'Profile' }];
 

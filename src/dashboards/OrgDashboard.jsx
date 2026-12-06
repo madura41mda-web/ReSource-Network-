@@ -57,7 +57,12 @@ export default function OrgDashboard({ actorId = 'o1' }) {
   const d = useMemo(() => buildOrgData(state, actor), [state, actor]);
   const org = d.org;
 
-  const badge = { receive: d.receivable.length };
+  const myCollectorIds = new Set(state.collectors.filter((c) => c.orgId === actor).map((c) => c.id));
+  const badge = {
+    receive: d.receivable.length,
+    collectors: state.offers.filter((o) => o.kind === 'collector' && o.status === 'pending' && myCollectorIds.has(o.targetId)).length
+      + state.tasks.filter((t) => myCollectorIds.has(t.collectorId) && !t.deliveredAt && !t.cancelled && !t.pickedAt).length,
+  };
 
   return (
     <div className="min-h-screen bg-ink text-bone px-4 md:px-8 py-6 max-w-7xl mx-auto">

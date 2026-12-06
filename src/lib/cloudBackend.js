@@ -91,6 +91,31 @@ const mapRating = (r) => ({ id: r.id, taskId: r.task_id, fromId: r.from_id, toId
 const mapUrgent = (r) => ({ id: r.id, orgId: r.org_id, category: r.category, quantity: r.quantity, at: asMs(r.created_at) });
 const mapEvent = (r) => ({ id: r.id, type: r.type, ...(r.data || {}), at: asMs(r.created_at) });
 
+// The events table is admin-only under RLS, so build the live feed from rows the
+// user can already read. Every dashboard then shows the same feed as the demo.
+function buildCloudEvents(stored, listings, offers, tasks, proofs) {
+  const out = [...stored];
+  const add = (id, type, at, data) => { if (at) out.push({ id, type, at, ...data }); };
+  listings.forEach((l) => add(`ev-l-${l.id}`, 'listing.created', asMs(l.posted_at || l.created_at), { listingId: l.id }));
+  offers.forEach((o) => {
+    add(`ev-o-${o.id}`, 'offer.sent', asMs(o.created_at), { listingId: o.listing_id, to: o.target_id, kind: o.kind });
+    if (o.status !== 'pending') {
+      add(`ev-or-${o.id}`, `offer.${o.status}`, asMs(o.responded_at) || asMs(o.created_at) + 1, { listingId: o.listing_id, by: o.target_id, kind: o.kind, to: o.target_id });
+      if (o.kind === 'org' && o.status === 'accepted') add(`ev-m-${o.id}`, 'listing.matched', (asMs(o.responded_at) || asMs(o.created_at)) + 2, { listingId: o.listing_id, to: o.target_id });
+    }
+  });
+  tasks.forEach((t) => {
+    add(`ev-tp-${t.id}`, 'pickup.otp_verified', asMs(t.picked_at), { listingId: t.listing_id, taskId: t.id });
+    add(`ev-td-${t.id}`, 'delivery.otp_verified', asMs(t.delivered_at), { listingId: t.listing_id, taskId: t.id });
+  });
+  const taskListing = new Map(tasks.map((t) => [t.id, t.listing_id]));
+  proofs.filter((p) => p.type === 'delivery').forEach((p) => add(`ev-pp-${p.id}`, 'payout.released', asMs(p.created_at) + 1, { listingId: taskListing.get(p.task_id), taskId: p.task_id }));
+  const seen = new Set();
+  return out.filter((e) => e.type !== 'listing.created' || !seen.has(e.listingId) && seen.add(e.listingId))
+    .filter((e, i, arr) => arr.findIndex((x) => x.id === e.id) === i)
+    .sort((a, b) => b.at - a.at).slice(0, 120);
+}
+
 function mergePublicDetails(publicRows, privateRows, mapper) {
   const merged = new Map(publicRows.map((row) => [row.id, mapper(row)]));
   privateRows.forEach((row) => merged.set(row.id, { ...(merged.get(row.id) || {}), ...mapper(row) }));
@@ -135,7 +160,7 @@ export async function fetchCloudState(session) {
     disputes: disputes.map(mapDispute),
     urgentRequests: urgentRequests.map(mapUrgent),
     notifications: notifications.map(mapNotification),
-    events: events.map(mapEvent),
+    events: buildCloudEvents(events.map(mapEvent), listings, offers, tasks, proofs),
     sponsor,
     autoAccept: Object.fromEntries(mappedOrgs.map((org) => [org.id, org.autoAccept])),
     cloudUserId: session.authUserId,
@@ -168,10 +193,18 @@ export async function createCloudListing(giverId, form) {
   if (!giver) throw new Error('Your giver profile is not available yet.');
   const { data: row, error } = await supabase.from('listings').insert(mapListingInsert(giverId, form, giver)).select('*').single();
   if (error) throw new Error(`listings: ${error.message}`);
+  await offerCloudOrgs(row);
+  await supabase.from('events').insert({ type: 'listing.created', data: { listingId: row.id } });
+  await supabase.from('notifications').insert({ user_id: giver.user_id, type: 'posted', title: 'Surplus posted', body: `${row.quantity} ${row.unit} of ${row.description}`, listing_id: row.id });
+  return row;
+}
+
+async function offerCloudOrgs(row, exclude = []) {
   const listing = mapListing(row);
   const [orgRows, demandRows, taskRows] = await Promise.all([read('orgs_public'), read('demands'), read('tasks')]);
   const orgs = orgRows.map(mapOrg);
-  const ranked = rankReceivers(listing, orgs, demandRows.map(mapDemand), taskRows.map(mapTask).filter((task) => !task.deliveredAt && !task.cancelled));
+  const ranked = rankReceivers(listing, orgs, demandRows.map(mapDemand), taskRows.map(mapTask).filter((task) => !task.deliveredAt && !task.cancelled))
+    .filter((r) => !exclude.includes(r.org.id));
   // Offer the listing to every eligible organisation at once; the first to accept wins.
   if (ranked.length) {
     const expiresAt = new Date(Date.now() + CONFIG.offerSeconds * 1000).toISOString();
@@ -181,19 +214,43 @@ export async function createCloudListing(giverId, form) {
     })));
     if (offerError) throw new Error(`offers: ${offerError.message}`);
   }
-  await supabase.from('events').insert({ type: 'listing.created', data: { listingId: row.id } });
-  await supabase.from('notifications').insert({ user_id: giver.user_id, type: 'posted', title: 'Surplus posted', body: `${row.quantity} ${row.unit} of ${row.description}`, listing_id: row.id });
-  return row;
+  return ranked.length;
+}
+
+// Giver "Try again" or org "Find collector": re-run whichever step is stuck.
+export async function retryCloudListing(listingId) {
+  const row = await readOne('listings', 'id', listingId);
+  if (!row) throw new Error('Listing not found.');
+  if (row.org_id && ['MATCHED', 'ESCALATED'].includes(row.status)) {
+    const ok = await createCollectorOffer(row.id, row.org_id);
+    if (!ok) throw new Error('No collector is online. Bring one online in the Collectors tab.');
+    return;
+  }
+  if (['POSTED', 'ESCALATED'].includes(row.status)) {
+    const n = await offerCloudOrgs(row);
+    if (!n) throw new Error('No organisation can take this right now.');
+  }
+}
+
+// After an organisation brings a collector online, hand them any matched listing still waiting.
+export async function dispatchWaitingListings(orgId) {
+  const [listingRows, offerRows] = await Promise.all([read('listings'), read('offers')]);
+  const waiting = listingRows.filter((l) => l.org_id === orgId && l.status === 'MATCHED'
+    && !offerRows.some((o) => o.listing_id === l.id && o.kind === 'collector' && o.status === 'pending'));
+  for (const l of waiting) await createCollectorOffer(l.id, orgId);
 }
 
 async function createCollectorOffer(listingId, orgId) {
-  const [listingRow, orgRow, collectorRows, taskRows] = await Promise.all([
-    readOne('listings', 'id', listingId), readOne('orgs', 'id', orgId), read('collectors_public'), read('tasks'),
+  const [listingRow, orgRow, publicRows, ownRows, taskRows] = await Promise.all([
+    readOne('listings', 'id', listingId), readOne('orgs_public', 'id', orgId), read('collectors_public'),
+    supabase.from('collectors').select('*').eq('org_id', orgId).then(({ data }) => data || []), read('tasks'),
   ]);
-  if (!listingRow || !orgRow) return;
-  const ranked = rankCollectors(mapListing(listingRow), collectorRows.map(mapCollector), mapOrg(orgRow), taskRows.map(mapTask).filter((task) => !task.deliveredAt && !task.cancelled).map((task) => task.collectorId));
+  if (!listingRow || !orgRow) return false;
+  const pool = ownRows.length ? ownRows : publicRows;
+  const { data: tried } = await supabase.from('offers').select('target_id').eq('listing_id', listingId).eq('kind', 'collector').in('status', ['declined', 'expired', 'pending']);
+  const ranked = rankCollectors(mapListing(listingRow), pool.map(mapCollector), mapOrg(orgRow), taskRows.map(mapTask).filter((task) => !task.deliveredAt && !task.cancelled).map((task) => task.collectorId), (tried || []).map((o) => o.target_id));
   const top = ranked[0];
-  if (!top) return;
+  if (!top) return false;
   const minutesLeft = Math.max(0, (mapListing(listingRow).safeUntil - Date.now()) / 60000);
   const pay = computeCommission({ minutesLeft, km: top.kmToGiver + top.kmToOrg, verifiedMeals: Number(listingRow.quantity), isFood: ['cooked', 'packaged'].includes(listingRow.category) });
   const { error } = await supabase.from('offers').insert({
@@ -202,6 +259,7 @@ async function createCollectorOffer(listingId, orgId) {
     collector_pay: pay.collectorPay, expires_at: new Date(Date.now() + CONFIG.offerSeconds * 1000).toISOString(),
   });
   if (error) throw new Error(`collector offer: ${error.message}`);
+  return true;
 }
 
 export async function respondToCloudOffer(offerId, accept, reason = '') {
@@ -213,12 +271,26 @@ export async function respondToCloudOffer(offerId, accept, reason = '') {
   }
   const { error } = await supabase.from('offers').update({ status: accept ? 'accepted' : 'declined', reason: reason || null }).eq('id', offerId);
   if (error) throw new Error(error.message.includes('already accepted') ? 'Another organisation has already accepted this surplus.' : `offers: ${error.message}`);
-  if (accept && offer.kind === 'org') await createCollectorOffer(offer.listing_id, offer.org_id || offer.target_id);
+  if (accept && offer.kind === 'org') {
+    const ok = await createCollectorOffer(offer.listing_id, offer.org_id || offer.target_id);
+    if (!ok) return 'Accepted. No collector is online yet: bring one online in the Collectors tab.';
+  }
+  if (!accept && offer.kind === 'collector') {
+    await createCollectorOffer(offer.listing_id, offer.org_id);
+  }
+  return accept ? 'Accepted.' : 'Declined.';
+}
+
+export async function cancelCloudListing(listingId) {
+  const { error } = await supabase.from('listings').update({ status: 'CANCELLED' }).eq('id', listingId);
+  if (error) throw new Error(`listings: ${error.message}`);
+  await supabase.from('offers').update({ status: 'expired' }).eq('listing_id', listingId).eq('status', 'pending');
 }
 
 export async function setCloudCollectorOnline(collectorId, online) {
-  const { error } = await supabase.from('collectors').update({ online }).eq('id', collectorId);
+  const { data, error } = await supabase.from('collectors').update({ online }).eq('id', collectorId).select('org_id').maybeSingle();
   if (error) throw new Error(`collectors: ${error.message}`);
+  if (online && data?.org_id) await dispatchWaitingListings(data.org_id);
 }
 
 export async function addCloudCollector(orgId, data) {

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Card, Field, Magnetic, SectionTitle, Tag } from '../../ui';
 import { useStore } from '../../store/store';
+import { CollectorTasks } from '../CollectorView';
 
 const EMPTY = { name: '', phone: '', vehicle: '', plate: '' };
 
@@ -76,6 +77,10 @@ export default function Collectors({ org }) {
                 <Tag tone={collector.online ? 'pop' : 'coral'}>{collector.online ? 'Online' : 'Offline'}</Tag>
               </div>
             </div>
+            {(state.offers.some((o) => o.kind === 'collector' && o.targetId === collector.id && o.status === 'pending')
+              || state.tasks.some((t) => t.collectorId === collector.id && !t.deliveredAt && !t.cancelled)) && (
+              <div className="mt-4 pt-4 border-t border-bone/10"><CollectorTasks collectorId={collector.id} /></div>
+            )}
             <div className="mt-4 flex justify-end">
               <Magnetic variant="ghost" className="!py-1.5 !text-xs" onClick={() => actions.setCollectorOnline(collector.id, !collector.online)}>
                 {collector.online ? 'Set offline' : 'Bring online'}

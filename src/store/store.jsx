@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useAuth } from '../auth/AuthContext';
+import { useLocation } from 'react-router-dom';
+import { useAuth, isEmbed } from '../auth/AuthContext';
 import {
   addCloudDemand,
   addCloudCollector,
@@ -10,6 +11,8 @@ import {
   markCloudNotificationsRead,
   removeCloudDemand,
   respondToCloudOffer,
+  retryCloudListing,
+  cancelCloudListing,
   setCloudCollectorOnline,
   subscribeToCloud,
   updateCloudOrg,
@@ -221,7 +224,13 @@ function finalizePayment(s, task, listing) {
 // ---------- provider ----------
 export function StoreProvider({ children }) {
   const { session } = useAuth();
-  const cloudMode = isCloudSession(session);
+  const { pathname } = useLocation();
+  // The /demo control room (and its embedded panels) always runs on local fake data.
+  // Real data from Supabase only loads in the signed-in dashboards.
+  const demoMode = isEmbed() || pathname.startsWith('/demo');
+  const cloudMode = !demoMode && isCloudSession(session);
+  const cloudModeRef = useRef(cloudMode);
+  cloudModeRef.current = cloudMode;
   const [state, setState] = useState(load);
   const [now, setNow] = useState(Date.now());
   const [toast, setToast] = useState(null);
@@ -241,7 +250,7 @@ export function StoreProvider({ children }) {
     try { chan.current = new BroadcastChannel(CHANNEL); } catch { chan.current = null; }
     const onMsg = (e) => {
       const d = e.data;
-      if (d?.type !== 'state' || !d.state) return;
+      if (d?.type !== 'state' || !d.state || cloudModeRef.current) return;
       if ((d.state.rev || 0) <= (stateRef.current.rev || 0)) return;
       fromRemote.current = true;
       stateRef.current = d.state;
@@ -249,7 +258,7 @@ export function StoreProvider({ children }) {
     };
     chan.current?.addEventListener('message', onMsg);
     const onStorage = (e) => {
-      if (e.key !== KEY || !e.newValue) return;
+      if (e.key !== KEY || !e.newValue || cloudModeRef.current) return;
       try {
         const st = JSON.parse(e.newValue);
         if (st.version !== 1 || (st.rev || 0) <= (stateRef.current.rev || 0)) return;
@@ -391,7 +400,7 @@ export function StoreProvider({ children }) {
   const cloudRun = useCallback((work) => {
     Promise.resolve()
       .then(work)
-      .then(() => refreshCloud())
+      .then((msg) => { if (typeof msg === 'string' && msg.startsWith('Accepted. No')) say(msg, 'warn'); return refreshCloud(); })
       .catch((error) => {
         console.error('Cloud mutation failed', error);
         say(error.message || 'Cloud update failed.', 'warn');
@@ -439,6 +448,7 @@ export function StoreProvider({ children }) {
     },
 
     retryListing(listingId) {
+      if (cloudMode) { cloudRun(() => retryCloudListing(listingId)); return; }
       run((s) => {
         const l = byId(s.listings, listingId);
         if (!l) return;
@@ -449,6 +459,7 @@ export function StoreProvider({ children }) {
     },
 
     cancelListing(listingId) {
+      if (cloudMode) { cloudRun(() => cancelCloudListing(listingId)); return; }
       run((s) => {
         const l = byId(s.listings, listingId);
         if (!l || ['PICKED_UP', 'DELIVERED', 'VERIFIED', 'PAID'].includes(l.status)) return;
