@@ -316,14 +316,20 @@ export function StoreProvider({ children }) {
     setTimeout(() => setToast((p) => (p && p.id === id ? null : p)), 3400);
   }, []);
 
+  // If a change arrives while a fetch is running, fetch once more afterwards so no update is lost.
+  const cloudAgain = useRef(false);
   const refreshCloud = useCallback(async () => {
-    if (!cloudMode || !session?.authUserId || cloudRefresh.current) return;
+    if (!cloudMode || !session?.authUserId) return;
+    if (cloudRefresh.current) { cloudAgain.current = true; return; }
     cloudRefresh.current = true;
     try {
-      const next = await fetchCloudState(session);
-      stateRef.current = next;
-      setState(next);
-      setCloudStatus('connected');
+      do {
+        cloudAgain.current = false;
+        const next = await fetchCloudState(session);
+        stateRef.current = next;
+        setState(next);
+        setCloudStatus('connected');
+      } while (cloudAgain.current);
     } finally {
       cloudRefresh.current = false;
     }
@@ -350,8 +356,13 @@ export function StoreProvider({ children }) {
         say(`Cloud sync unavailable: ${error.message}`, 'warn');
       }
     });
-    const stop = subscribeToCloud(() => refreshCloud().catch((error) => console.error('Realtime refresh failed', error)));
-    return () => { alive = false; stop?.(); };
+    const pull = () => refreshCloud().catch((error) => console.error('Realtime refresh failed', error));
+    const stop = subscribeToCloud(pull);
+    // Safety net if realtime is not enabled for a table: poll every 4s while the tab is visible.
+    const poll = setInterval(() => { if (!document.hidden) pull(); }, 4000);
+    const onVisible = () => { if (!document.hidden) pull(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { alive = false; stop?.(); clearInterval(poll); document.removeEventListener('visibilitychange', onVisible); };
   }, [cloudMode, refreshCloud, say]);
 
   // run a mutation on a deep clone; returns whatever fn returns

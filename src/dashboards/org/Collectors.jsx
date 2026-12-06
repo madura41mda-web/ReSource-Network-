@@ -58,7 +58,6 @@ export default function Collectors({ org }) {
         ) : (
           <div>
             <div className="label">Organisation-managed people</div>
-            <p className="text-sm text-bone-muted">Collectors are added and confirmed here. They do not wait for a separate admin approval.</p>
           </div>
         )}
       </Card>
@@ -72,7 +71,15 @@ export default function Collectors({ org }) {
                 <div className="text-sm text-bone-muted">{collector.vehicle || 'Vehicle not set'} · {collector.plate || 'Plate not set'}</div>
                 <div className="text-xs text-bone-dim mt-1">{collector.phone}</div>
               </div>
-              <Tag tone="pop">Confirmed</Tag>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Tag tone="pop">Confirmed</Tag>
+                <Tag tone={collector.online ? 'pop' : 'coral'}>{collector.online ? 'Online' : 'Offline'}</Tag>
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end">
+              <Magnetic variant="ghost" className="!py-1.5 !text-xs" onClick={() => actions.setCollectorOnline(collector.id, !collector.online)}>
+                {collector.online ? 'Set offline' : 'Bring online'}
+              </Magnetic>
             </div>
           </Card>
         ))}

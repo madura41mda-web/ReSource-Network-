@@ -311,9 +311,9 @@ function TasksTab({ collector, state, now, actions, dismissed, dismiss }) {
             </AnimatePresence>
             {!(collector.online && offers.length) && (
               <Card className="p-5 text-center">
-                <Radar online={collector.online && collector.verified} />
-                <div className="font-display text-lg">{!collector.verified ? 'Waiting to be added' : collector.online ? 'Listening for offers' : "You're offline"}</div>
-                <div className="text-sm text-bone-dim">{!collector.verified ? 'Ask the organisation you work with to add and confirm you before offers are sent.' : collector.online ? 'Nearby pickups appear here with a countdown.' : 'Go online to receive pickup offers.'}</div>
+                <Radar online={collector.online} />
+                <div className="font-display text-lg">{collector.online ? 'Listening for offers' : "You're offline"}</div>
+                <div className="text-sm text-bone-dim">{collector.online ? 'Nearby pickups appear here with a countdown.' : 'Use the switch above to receive pickup offers.'}</div>
               </Card>
             )}
           </>
@@ -434,8 +434,6 @@ export default function CollectorView({ actorId = 'c1' }) {
   const [dismissed, setDismissed] = useState([]);
   const collector = byId(state.collectors, actor) || state.collectors[0];
   if (!collector) return null;
-  const canToggle = collector.verified;
-
   return (
     <div className="min-h-screen py-6 px-3 flex flex-col items-center gap-5 max-sm:py-0 max-sm:px-0">
       <div className="flex flex-wrap items-center justify-center gap-2 max-sm:hidden">
@@ -456,8 +454,8 @@ export default function CollectorView({ actorId = 'c1' }) {
             <div className="font-display text-xl truncate">Hi, {collector.name.split(' ')[0]}</div>
             <div className="mt-1">{collector.verified ? <Tag tone="pop">✓ ID verified</Tag> : <Tag tone="coral">ID pending</Tag>}</div>
           </div>
-          <button disabled={!canToggle} aria-pressed={collector.online} aria-label="Toggle availability" onClick={() => actions.setCollectorOnline(collector.id, !collector.online)}
-            className={cx('flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-full border text-xs font-semibold transition-colors', collector.online ? 'border-pop text-pop' : 'border-bone/20 text-bone-muted', !canToggle && 'opacity-40')}>
+          <button aria-pressed={collector.online} aria-label="Toggle availability" onClick={() => actions.setCollectorOnline(collector.id, !collector.online)}
+            className={cx('flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-full border text-xs font-semibold transition-colors', collector.online ? 'border-pop text-pop' : 'border-bone/20 text-bone-muted')}>
             {collector.online ? 'Online' : 'Offline'}
             <span className={cx('w-10 h-6 rounded-full p-0.5 flex', collector.online ? 'bg-pop justify-end' : 'bg-bone/15 justify-start')}>
               <motion.span layout transition={{ type: 'spring', stiffness: 500, damping: 30 }} className={cx('w-5 h-5 rounded-full', collector.online ? 'bg-ink' : 'bg-bone')} />

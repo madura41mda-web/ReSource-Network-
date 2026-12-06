@@ -1,5 +1,6 @@
 import { buildSeed } from '../store/seed';
 import {
+  CONFIG,
   computeCommission,
   etaMinutes,
   haversineKm,
@@ -171,13 +172,13 @@ export async function createCloudListing(giverId, form) {
   const [orgRows, demandRows, taskRows] = await Promise.all([read('orgs_public'), read('demands'), read('tasks')]);
   const orgs = orgRows.map(mapOrg);
   const ranked = rankReceivers(listing, orgs, demandRows.map(mapDemand), taskRows.map(mapTask).filter((task) => !task.deliveredAt && !task.cancelled));
-  const top = ranked[0];
-  if (top) {
-    const { error: offerError } = await supabase.from('offers').insert({
-      listing_id: row.id, kind: 'org', target_id: top.org.id, org_id: top.org.id,
-      status: 'pending', km: top.km, demand_score: top.demandScore,
-      expires_at: new Date(Date.now() + 180000).toISOString(),
-    });
+  // Offer the listing to every eligible organisation at once; the first to accept wins.
+  if (ranked.length) {
+    const expiresAt = new Date(Date.now() + CONFIG.offerSeconds * 1000).toISOString();
+    const { error: offerError } = await supabase.from('offers').insert(ranked.map((r) => ({
+      listing_id: row.id, kind: 'org', target_id: r.org.id, org_id: r.org.id,
+      status: 'pending', km: r.km, demand_score: r.demandScore, expires_at: expiresAt,
+    })));
     if (offerError) throw new Error(`offers: ${offerError.message}`);
   }
   await supabase.from('events').insert({ type: 'listing.created', data: { listingId: row.id } });
@@ -198,7 +199,7 @@ async function createCollectorOffer(listingId, orgId) {
   const { error } = await supabase.from('offers').insert({
     listing_id: listingId, kind: 'collector', target_id: top.collector.id, org_id: orgId,
     status: 'pending', km_to_giver: top.kmToGiver, km_to_org: top.kmToOrg,
-    collector_pay: pay.collectorPay, expires_at: new Date(Date.now() + 180000).toISOString(),
+    collector_pay: pay.collectorPay, expires_at: new Date(Date.now() + CONFIG.offerSeconds * 1000).toISOString(),
   });
   if (error) throw new Error(`collector offer: ${error.message}`);
 }
@@ -206,8 +207,12 @@ async function createCollectorOffer(listingId, orgId) {
 export async function respondToCloudOffer(offerId, accept, reason = '') {
   const offer = await readOne('offers', 'id', offerId);
   if (!offer || offer.status !== 'pending') return;
+  if (accept && offer.kind === 'org') {
+    const listing = await readOne('listings', 'id', offer.listing_id);
+    if (listing && !['POSTED', 'ESCALATED'].includes(listing.status)) throw new Error('Another organisation has already accepted this surplus.');
+  }
   const { error } = await supabase.from('offers').update({ status: accept ? 'accepted' : 'declined', reason: reason || null }).eq('id', offerId);
-  if (error) throw new Error(`offers: ${error.message}`);
+  if (error) throw new Error(error.message.includes('already accepted') ? 'Another organisation has already accepted this surplus.' : `offers: ${error.message}`);
   if (accept && offer.kind === 'org') await createCollectorOffer(offer.listing_id, offer.org_id || offer.target_id);
 }
 
@@ -303,6 +308,7 @@ export function subscribeToCloud(onChange) {
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, onChange);
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'demands' }, onChange);
   channel.on('postgres_changes', { event: '*', schema: 'public', table: 'disputes' }, onChange);
+  channel.on('postgres_changes', { event: '*', schema: 'public', table: 'collectors' }, onChange);
   channel.subscribe();
   return () => { supabase.removeChannel(channel); };
 }

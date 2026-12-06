@@ -103,7 +103,14 @@ function ListingCard({ listing, state, now, giver, actions }) {
       {offer && (
         <div className="mt-4 flex items-center gap-3 text-sm text-bone-muted">
           <span className="w-2.5 h-2.5 rounded-full bg-sky pulse-dot" />
-          {offer.kind === 'org' ? `Posted - waiting for ${state.orgs.find((o) => o.id === offer.targetId)?.name || 'a receiver'} to accept` : 'Waiting for a collector to accept'}
+          {offer.kind === 'org'
+            ? (() => {
+                const n = state.offers.filter((o) => o.listingId === listing.id && o.kind === 'org' && o.status === 'pending').length;
+                return n > 1
+                  ? `Posted - sent to ${n} organisations, waiting for one to accept`
+                  : `Posted - waiting for ${state.orgs.find((o) => o.id === offer.targetId)?.name || 'a receiver'} to accept`;
+              })()
+            : 'Waiting for a collector to accept'}
           <Countdown to={offer.expiresAt} now={now} className="text-bone ml-auto" />
         </div>
       )}

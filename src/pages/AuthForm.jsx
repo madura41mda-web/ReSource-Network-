@@ -22,7 +22,7 @@ const CFG = {
   org: {
     title: 'Organisation', blurb: 'Shelters, orphanages and donation centres that receive surplus.', dest: '/org',
     types: ['Shelter', 'Orphanage', 'Donation centre', 'Other'], other: { to: '/login/giver', text: 'Are you a giver? Log in here' },
-    required: { name: 'Organisation name', contact: 'Contact person', phone: 'Phone', address: 'Address', registration: 'Registration number' },
+    required: { name: 'Organisation name', contact: 'Contact person', phone: 'Phone', address: 'Address' },
   },
 };
 
@@ -131,7 +131,6 @@ export default function AuthForm({ role }) {
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2">{txt('address', 'Address')}</div>
               {sel('area', 'Area', Object.keys(AREAS))}
-              {role === 'org' && txt('registration', 'Registration number')}
             </div>
             <div className="flex items-center gap-3 text-sm">
               <button type="button" className="btn-ghost px-4 py-2 rounded-full" onClick={locate}>Use my location</button>

@@ -40,7 +40,7 @@ export const CATEGORIES = {
 };
 
 export const CONFIG = {
-  offerSeconds: 180, // 3 minutes per collector or receiver offer
+  offerSeconds: 7200, // 2 hours per collector or receiver offer
   maxCollectorAttempts: 3, // N failed offers before the giver is flagged
   mismatchThreshold: 0.15, // 15% quantity mismatch -> DISPUTED
   dailyPayoutCapCollector: 1500,
